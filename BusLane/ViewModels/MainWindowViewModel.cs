@@ -784,10 +784,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
                 CurrentMessageOps.Pagination.CurrentPage == 1 &&
                 !CurrentMessageOps.IsLoadingMessages)
             {
-                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
-                {
-                    await CurrentMessageOps.LoadMessagesAsync();
-                });
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(LoadMessagesAsync);
             }
         }
         finally
@@ -1596,7 +1593,11 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
     #region Message Operations (delegated to MessageOps with some coordination)
 
     [RelayCommand]
-    private async Task LoadMessagesAsync() => await CurrentMessageOps.LoadMessagesAsync();
+    private async Task LoadMessagesAsync()
+    {
+        await RefreshCurrentEntityMetadataAsync();
+        await CurrentMessageOps.LoadMessagesAsync();
+    }
 
     [RelayCommand]
     private void SelectMessage(MessageInfo message) => CurrentMessageOps.SelectMessage(message);
