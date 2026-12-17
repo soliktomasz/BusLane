@@ -1974,6 +1974,7 @@ public class MainWindowViewModelTests
         var connectionBackupService = Substitute.For<IConnectionBackupService>();
         var versionService = Substitute.For<IVersionService>();
         var liveStreamService = Substitute.For<ILiveStreamService>();
+        liveStreamService.Messages.Returns(System.Reactive.Linq.Observable.Never<LiveStreamMessage>());
         alertService ??= Substitute.For<IAlertService>();
         var notificationService = Substitute.For<INotificationService>();
         updateService ??= Substitute.For<IUpdateService>();
