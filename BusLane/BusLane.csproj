@@ -79,6 +79,7 @@
     <AvaloniaResource Include="Assets/icon.png" />
     <AvaloniaResource Include="Assets/Fonts/*.ttf" />
     <EmbeddedResource Include="Assets/Highlighting/*.xshd" />
+    <EmbeddedResource Include="Assets/ReleaseNotes/whats-new.json" />
     <None Remove="Assets/icon.iconset/**" />
     <None Remove="Assets/*.sh" />
     <None Remove="Assets/*.py" />

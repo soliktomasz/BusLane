@@ -544,6 +544,7 @@ public partial class ConnectionTabViewModel : ViewModelBase
         public bool AutoCheckForUpdates { get; set; } = true;
         public string? SkippedUpdateVersion { get; set; }
         public DateTime? UpdateRemindLaterDate { get; set; }
+        public string? LastSeenVersion { get; set; }
         public event EventHandler? PreferencesChanged;
         public void Save() { }
         public void Load() { }

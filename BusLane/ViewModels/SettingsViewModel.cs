@@ -302,6 +302,13 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    private void ViewReleaseNotes()
+    {
+        _onClose();
+        _mainViewModel?.ShowWhatsNewCommand.Execute(null);
+    }
+
+    [RelayCommand]
     private void OpenUpdateReleases()
     {
         var psi = new ProcessStartInfo

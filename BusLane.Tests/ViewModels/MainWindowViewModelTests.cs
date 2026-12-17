@@ -202,6 +202,106 @@ public class MainWindowViewModelTests
     }
 
     [Fact]
+    public async Task InitializeAsync_AfterAppUpdate_OpensWhatsNewAndSavesLastSeenVersion()
+    {
+        // Arrange
+        var preferences = new TestPreferencesService
+        {
+            HasSeenIntroduction = true,
+            LastSeenVersion = "1.0.0",
+            AutoCheckForUpdates = false
+        };
+        var versionService = Substitute.For<IVersionService>();
+        versionService.InformationalVersion.Returns("1.0.1");
+        versionService.DisplayVersion.Returns("v1.0.1");
+        var whatsNewService = Substitute.For<IWhatsNewService>();
+        whatsNewService.ShouldShowAfterUpdate("1.0.1", "1.0.0", true).Returns(true);
+        whatsNewService.GetReleaseNotesAsync("1.0.1", Arg.Any<CancellationToken>())
+            .Returns(new WhatsNewRelease
+            {
+                Version = "1.0.1",
+                Title = "What's New in BusLane",
+                Summary = "Updated counters.",
+                Source = WhatsNewSource.Bundled
+            });
+        using var sut = CreateSut(preferences, versionService: versionService, whatsNewService: whatsNewService);
+
+        // Act
+        await sut.InitializeAsync();
+        await WaitUntilAsync(() => !sut.WhatsNew.IsLoading);
+
+        // Assert
+        sut.WhatsNew.IsOpen.Should().BeTrue();
+        sut.WhatsNew.VersionBadge.Should().Be("v1.0.1");
+        preferences.LastSeenVersion.Should().Be("1.0.1");
+        preferences.SaveCount.Should().BeGreaterThanOrEqualTo(1);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_WhenVersionAlreadySeen_DoesNotOpenWhatsNew()
+    {
+        // Arrange
+        var preferences = new TestPreferencesService
+        {
+            HasSeenIntroduction = true,
+            LastSeenVersion = "1.0.1",
+            AutoCheckForUpdates = false
+        };
+        var versionService = Substitute.For<IVersionService>();
+        versionService.InformationalVersion.Returns("1.0.1");
+        var whatsNewService = Substitute.For<IWhatsNewService>();
+        whatsNewService.ShouldShowAfterUpdate("1.0.1", "1.0.1", true).Returns(false);
+        using var sut = CreateSut(preferences, versionService: versionService, whatsNewService: whatsNewService);
+
+        // Act
+        await sut.InitializeAsync();
+
+        // Assert
+        sut.WhatsNew.IsOpen.Should().BeFalse();
+        await whatsNewService.DidNotReceiveWithAnyArgs().GetReleaseNotesAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_OnFreshInstall_DoesNotOpenWhatsNewAndDismissIntroStampsVersion()
+    {
+        // Arrange
+        var preferences = new TestPreferencesService
+        {
+            HasSeenIntroduction = false,
+            LastSeenVersion = null,
+            AutoCheckForUpdates = false
+        };
+        var versionService = Substitute.For<IVersionService>();
+        versionService.InformationalVersion.Returns("1.0.1");
+        var whatsNewService = Substitute.For<IWhatsNewService>();
+        using var sut = CreateSut(preferences, versionService: versionService, whatsNewService: whatsNewService);
+
+        // Act
+        await sut.InitializeAsync();
+        var openDuringIntro = sut.WhatsNew.IsOpen;
+        sut.DismissIntroductionSplashCommand.Execute(null);
+
+        // Assert
+        openDuringIntro.Should().BeFalse();
+        preferences.HasSeenIntroduction.Should().BeTrue();
+        preferences.LastSeenVersion.Should().Be("1.0.1");
+    }
+
+    [Fact]
+    public void OpenCommandPaletteCommand_IncludesShowWhatsNewAction()
+    {
+        // Arrange
+        var preferences = new TestPreferencesService { HasSeenIntroduction = true };
+        using var sut = CreateSut(preferences);
+
+        // Act
+        sut.OpenCommandPaletteCommand.Execute(null);
+
+        // Assert
+        sut.CommandPalette.Items.Should().Contain(item => item.Title == "Show What's New");
+    }
+
+    [Fact]
     public void HideEntityPane_WithActiveTab_HidesPaneAndPersistsSessionJson()
     {
         // Arrange
@@ -2030,14 +2130,17 @@ public class MainWindowViewModelTests
         IMessageReplayService? messageReplayService = null,
         ICorrelationRefreshDelay? correlationRefreshDelay = null,
         ICorrelationMessageComparisonService? correlationComparisonService = null,
-        INamespaceInboxScoringService? inboxScoringService = null)
+        INamespaceInboxScoringService? inboxScoringService = null,
+        IVersionService? versionService = null,
+        IWhatsNewService? whatsNewService = null)
     {
         auth ??= Substitute.For<IAzureAuthService>();
         var azureResources = Substitute.For<IAzureResourceService>();
         operationsFactory ??= Substitute.For<IServiceBusOperationsFactory>();
         connectionStorage ??= Substitute.For<IConnectionStorageService>();
         var connectionBackupService = Substitute.For<IConnectionBackupService>();
-        var versionService = Substitute.For<IVersionService>();
+        var ownsVersionService = versionService == null;
+        versionService ??= Substitute.For<IVersionService>();
         var liveStreamService = Substitute.For<ILiveStreamService>();
         liveStreamService.Messages.Returns(System.Reactive.Linq.Observable.Never<LiveStreamMessage>());
         alertService ??= Substitute.For<IAlertService>();
@@ -2074,7 +2177,8 @@ public class MainWindowViewModelTests
             alertService,
             new NamespaceInboxViewModel(inboxScoringService, inboxReviewStore));
 
-        versionService.DisplayVersion.Returns("v1.0.0");
+        if (ownsVersionService)
+            versionService.DisplayVersion.Returns("v1.0.0");
 
         return new MainWindowViewModel(
             auth,
@@ -2099,7 +2203,8 @@ public class MainWindowViewModelTests
             replayAuditStore: replayAuditStore,
             messageReplayService: messageReplayService,
             correlationRefreshDelay: correlationRefreshDelay,
-            correlationComparisonService: correlationComparisonService);
+            correlationComparisonService: correlationComparisonService,
+            whatsNewService: whatsNewService);
     }
 
     private static CorrelationMessage CreateCorrelationMessage(string messageId, long sequenceNumber) =>
@@ -2267,6 +2372,7 @@ public class MainWindowViewModelTests
         public bool AutoCheckForUpdates { get; set; } = true;
         public string? SkippedUpdateVersion { get; set; }
         public DateTime? UpdateRemindLaterDate { get; set; }
+        public string? LastSeenVersion { get; set; }
         public int SaveCount { get; private set; }
 
         public event EventHandler? PreferencesChanged

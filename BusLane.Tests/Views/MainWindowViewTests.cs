@@ -41,6 +41,20 @@ public class MainWindowViewTests
     }
 
     [Fact]
+    public void MainWindow_ContainsWhatsNewDialogOverlay()
+    {
+        // Arrange
+        var mainWindowXaml = File.ReadAllText(GetMainWindowPath());
+        var settingsXaml = File.ReadAllText(Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "BusLane", "Views", "Dialogs", "SettingsDialog.axaml")));
+
+        // Assert
+        mainWindowXaml.Should().Contain("<dialogs:WhatsNewDialog");
+        mainWindowXaml.Should().Contain("DataContext=\"{Binding WhatsNew}\"");
+        settingsXaml.Should().Contain("SettingsViewModel.ViewReleaseNotesCommand");
+    }
+
+    [Fact]
     public void MainWindow_HostsScheduledMessagesFeaturePanel()
     {
         var xaml = File.ReadAllText(GetMainWindowPath());

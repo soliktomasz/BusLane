@@ -51,6 +51,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
     private readonly IConnectionBackupService _connectionBackupService;
     private readonly IKeyboardShortcutService _keyboardShortcutService;
     private readonly IUpdateService _updateService;
+    private readonly IWhatsNewService _whatsNewService;
+    private readonly bool _ownsWhatsNewService;
     private readonly IDiagnosticBundleService _diagnosticBundleService;
     private readonly IAppLockService _appLockService;
     private readonly IBiometricAuthService _biometricAuthService;
@@ -76,6 +78,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
     public TerminalHostViewModel Terminal { get; }
     public NamespaceSelectionViewModel NamespaceSelection { get; }
     public UpdateNotificationViewModel UpdateNotification { get; }
+    public WhatsNewViewModel WhatsNew { get; }
     public CommandPaletteViewModel CommandPalette { get; } = new();
     public IRelayCommand ShowIntroductionSplashCommand { get; }
 
@@ -463,7 +466,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         IMessageReplayService? messageReplayService = null,
         ICorrelationRefreshDelay? correlationRefreshDelay = null,
         ICorrelationMessageComparisonService? correlationComparisonService = null,
-        IScheduledMessageManagementService? scheduledMessageManagementService = null)
+        IScheduledMessageManagementService? scheduledMessageManagementService = null,
+        IWhatsNewService? whatsNewService = null)
     {
         _auth = auth;
         _azureResources = azureResources;
@@ -477,6 +481,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         ShowIntroductionSplashCommand = new RelayCommand(() => ShowIntroductionSplash = true);
         _keyboardShortcutService = keyboardShortcutService;
         _updateService = updateService;
+        _ownsWhatsNewService = whatsNewService == null;
+        _whatsNewService = whatsNewService ?? new WhatsNewService();
         _diagnosticBundleService = diagnosticBundleService;
         _appLockService = appLockService;
         _biometricAuthService = biometricAuthService;
@@ -600,6 +606,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         AppLock = new AppLockViewModel(_appLockService, biometricAuthService, CompleteStartupAfterUnlockAsync);
 
         UpdateNotification = new UpdateNotificationViewModel(updateService);
+        WhatsNew = new WhatsNewViewModel(_whatsNewService, MarkCurrentVersionAsSeen);
 
         // Wire up property change handlers for cross-component dependencies
         Navigation.PropertyChanged += (_, e) =>
@@ -819,8 +826,61 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
     private void DismissIntroductionSplash()
     {
         _preferencesService.HasSeenIntroduction = true;
+        var currentVersion = WhatsNewService.NormalizeVersion(_versionService.InformationalVersion);
+        if (!string.IsNullOrEmpty(currentVersion) && currentVersion != "0.0.0")
+        {
+            _preferencesService.LastSeenVersion = currentVersion;
+        }
         _preferencesService.Save();
         ShowIntroductionSplash = false;
+    }
+
+    [RelayCommand]
+    private Task ShowWhatsNewAsync()
+    {
+        return WhatsNew.ShowAsync(_versionService.InformationalVersion);
+    }
+
+    [RelayCommand]
+    private void CloseWhatsNew()
+    {
+        WhatsNew.CloseCommand.Execute(null);
+    }
+
+    private void MarkCurrentVersionAsSeen()
+    {
+        var currentVersion = WhatsNewService.NormalizeVersion(_versionService.InformationalVersion);
+        if (string.IsNullOrEmpty(currentVersion) || currentVersion == "0.0.0")
+        {
+            return;
+        }
+
+        if (string.Equals(_preferencesService.LastSeenVersion, currentVersion, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _preferencesService.LastSeenVersion = currentVersion;
+        _preferencesService.Save();
+    }
+
+    private void CheckAndShowWhatsNewAfterUpdate()
+    {
+        if (ShowIntroductionSplash)
+        {
+            return;
+        }
+
+        if (!_whatsNewService.ShouldShowAfterUpdate(
+                _versionService.InformationalVersion,
+                _preferencesService.LastSeenVersion,
+                _preferencesService.HasSeenIntroduction))
+        {
+            return;
+        }
+
+        MarkCurrentVersionAsSeen();
+        FireAndForget(ShowWhatsNewAsync(), nameof(ShowWhatsNewAsync));
     }
 
     #region Initialization & Subscriptions
@@ -881,6 +941,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
             await Connection.InitializeAsync();
             await Tabs.RestoreTabSessionAsync();
             ScheduleStartupUpdateCheck();
+            CheckAndShowWhatsNewAfterUpdate();
             _startupInitialized = true;
         }
         finally
@@ -2220,6 +2281,13 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
             OpenSettingsAsync);
 
         yield return new CommandPaletteItem(
+            "Show What's New",
+            "View release highlights and changes for this version",
+            "General",
+            "Sparkles",
+            ShowWhatsNewAsync);
+
+        yield return new CommandPaletteItem(
             "Show Keyboard Shortcuts",
             "View available keyboard shortcuts",
             "General",
@@ -2906,6 +2974,11 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
 
         // Dispose update notification to unsubscribe from events
         UpdateNotification?.Dispose();
+        WhatsNew?.Dispose();
+        if (_ownsWhatsNewService && _whatsNewService is IDisposable whatsNewDisposable)
+        {
+            whatsNewDisposable.Dispose();
+        }
 
         // Dispose operations if they implement IDisposable (sync path only)
         if (_operations is IDisposable disposable)
@@ -2933,6 +3006,11 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
 
         // Dispose update notification to unsubscribe from events
         UpdateNotification?.Dispose();
+        WhatsNew?.Dispose();
+        if (_ownsWhatsNewService && _whatsNewService is IDisposable whatsNewDisposable)
+        {
+            whatsNewDisposable.Dispose();
+        }
 
         // Properly await async disposal of operations
         if (_operations is IAsyncDisposable asyncDisposable)

@@ -167,6 +167,30 @@ public class SettingsViewModelTests
         updateService.DidNotReceive().InstallUpdateAsync();
     }
 
+    [Fact]
+    public void ViewReleaseNotesCommand_ClosesSettings()
+    {
+        // Arrange
+        var closed = false;
+        var preferences = CreatePreferences();
+        var updateService = CreateUpdateService();
+        var appLockService = Substitute.For<IAppLockService>();
+        var biometricAuthService = Substitute.For<IBiometricAuthService>();
+        using var sut = new SettingsViewModel(
+            () => closed = true,
+            preferences,
+            appLockService,
+            biometricAuthService,
+            _ => Task.CompletedTask,
+            updateService: updateService);
+
+        // Act
+        sut.ViewReleaseNotesCommand.Execute(null);
+
+        // Assert
+        closed.Should().BeTrue();
+    }
+
     private static SettingsViewModel CreateSut(IUpdateService updateService, IPreferencesService? preferences = null)
     {
         preferences ??= CreatePreferences();

@@ -243,6 +243,7 @@ public class NavigationStatePinningTests
         public bool AutoCheckForUpdates { get; set; } = true;
         public string? SkippedUpdateVersion { get; set; }
         public DateTime? UpdateRemindLaterDate { get; set; }
+        public string? LastSeenVersion { get; set; }
         public int SaveCount { get; private set; }
         public bool ThrowOnSave { get; init; }
 

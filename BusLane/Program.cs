@@ -163,6 +163,7 @@ class Program
         // Update services
         services.AddSingleton<IVelopackUpdateManager, VelopackUpdateManager>();
         services.AddSingleton<IUpdateService, UpdateService>();
+        services.AddSingleton<IWhatsNewService, WhatsNewService>();
 
         // Add dashboard services
         services.AddSingleton<IDashboardRefreshService, DashboardRefreshService>();
@@ -196,7 +197,8 @@ class Program
             messageReplayService: sp.GetRequiredService<IMessageReplayService>(),
             correlationRefreshDelay: sp.GetRequiredService<ICorrelationRefreshDelay>(),
             correlationComparisonService: sp.GetRequiredService<ICorrelationMessageComparisonService>(),
-            scheduledMessageManagementService: sp.GetRequiredService<IScheduledMessageManagementService>()
+            scheduledMessageManagementService: sp.GetRequiredService<IScheduledMessageManagementService>(),
+            whatsNewService: sp.GetRequiredService<IWhatsNewService>()
         ));
 
     }
