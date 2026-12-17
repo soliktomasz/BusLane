@@ -148,10 +148,13 @@ public abstract class ServiceBusOperationsBase
         string? subscription,
         bool deadLetter,
         IProgress<BulkOperationProgress>? progress = null,
+        bool requiresSession = false,
         CancellationToken ct = default)
     {
         entityName = NormalizeEntityName(entityName);
-        return await ServiceBusOperations.PurgeMessagesDetailedAsync(GetClient(), entityName, subscription, deadLetter, progress, ct);
+        Log.Information("Purging messages from {EntityName}{Subscription} (DeadLetter: {DeadLetter})",
+            entityName, subscription != null ? $"/{subscription}" : "", deadLetter);
+        return await ServiceBusOperations.PurgeMessagesDetailedAsync(GetClient(), entityName, subscription, deadLetter, progress, requiresSession, ct);
     }
 
     public async Task<IReadOnlyList<ReceivedMessageInfo>> ReceiveDeferredMessagesAsync(
@@ -199,11 +202,10 @@ public abstract class ServiceBusOperationsBase
         string? subscription,
         IEnumerable<MessageInfo> messages,
         IProgress<BulkOperationProgress>? progress = null,
-        bool requiresSession = false,
         CancellationToken ct = default)
     {
         entityName = NormalizeEntityName(entityName);
-        return await ServiceBusOperations.ResubmitDeadLetterMessagesDetailedAsync(GetClient(), entityName, subscription, messages, progress, requiresSession, ct);
+        return await ServiceBusOperations.ResubmitDeadLetterMessagesDetailedAsync(GetClient(), entityName, subscription, messages, progress, ct);
     }
 
     public async Task<long> ScheduleMessageAsync(
@@ -249,15 +251,6 @@ public abstract class ServiceBusOperationsBase
 
         await sender.SendMessageAsync(msg, ct);
         Log.Information("Message sent to {EntityName} (MessageId: {MessageId})", entityName, msg.MessageId);
-    }
-
-    public async Task PurgeMessagesAsync(string entityName, string? subscription, bool deadLetter, CancellationToken ct = default)
-    {
-        entityName = NormalizeEntityName(entityName);
-        Log.Information("Purging messages from {EntityName}{Subscription} (DeadLetter: {DeadLetter})",
-            entityName, subscription != null ? $"/{subscription}" : "", deadLetter);
-        await ServiceBusOperations.PurgeMessagesAsync(GetClient(), entityName, subscription, deadLetter, ct);
-        Log.Information("Purge completed for {EntityName}", entityName);
     }
 
     public async Task<BulkOperationPreview> PreviewPurgeMessagesAsync(

@@ -2,6 +2,7 @@ namespace BusLane.Tests;
 
 using System.Reflection;
 using BusLane.Services.ServiceBus;
+using BusLane.Services.Update;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -33,5 +34,7 @@ public class ProgramCompositionTests
             .Should().BeOfType<ScheduledMessageStore>();
         provider.GetRequiredService<IScheduledMessageManagementService>()
             .Should().BeOfType<ScheduledMessageManagementService>();
+        provider.GetRequiredService<IWhatsNewService>()
+            .Should().BeOfType<WhatsNewService>();
     }
 }

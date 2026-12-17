@@ -553,6 +553,20 @@
                                                            FontWeight="SemiBold"
                                                            VerticalAlignment="Center"/>
                                             </Grid>
+
+                                            <!-- What's New / Release Notes -->
+                                            <Grid Classes="settings-row" ColumnDefinitions="*,Auto">
+                                                <StackPanel Grid.Column="0" Spacing="2">
+                                                    <TextBlock Text="What's New" FontWeight="Medium" FontSize="13"/>
+                                                    <TextBlock Text="View highlights and changes for the current version"
+                                                               Classes="caption" FontSize="12"/>
+                                                </StackPanel>
+                                                <Button Grid.Column="1"
+                                                        Classes="secondary small"
+                                                        Content="View release notes"
+                                                        Command="{Binding SettingsViewModel.ViewReleaseNotesCommand}"
+                                                        VerticalAlignment="Center"/>
+                                            </Grid>
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>

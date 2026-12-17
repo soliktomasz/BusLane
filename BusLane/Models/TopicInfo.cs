@@ -13,6 +13,10 @@ public partial class TopicInfo : ObservableObject
     public long SizeInBytes { get; init; }
     public DateTimeOffset? AccessedAt { get; init; }
     public TimeSpan DefaultMessageTtl { get; init; }
+    public TimeSpan? DuplicateDetectionHistoryTimeWindow { get; init; }
+    public long? MaxSizeInMegabytes { get; init; }
+    public bool? EnablePartitioning { get; init; }
+    public bool? EnableBatchedOperations { get; init; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DisplayStatus))]

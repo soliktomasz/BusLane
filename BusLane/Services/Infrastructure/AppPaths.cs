@@ -54,12 +54,8 @@ internal static class AppPaths
     [SupportedOSPlatform("windows")]
     private static void CreateSecureFileWindows(string path, string content)
     {
-        // Create or overwrite the file
-        File.WriteAllText(path, content);
-
-        // Set restrictive ACL - only the current user has access
-        var fileInfo = new FileInfo(path);
-        var fileSecurity = fileInfo.GetAccessControl();
+        // Restrictive ACL - only the current user has access
+        var fileSecurity = new FileSecurity();
 
         // Remove all inherited permissions
         fileSecurity.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
@@ -75,8 +71,11 @@ internal static class AppPaths
             fileSecurity.SetAccessRule(userRule);
         }
 
-        // Also grant SYSTEM access if needed for backups, but deny others
-        fileInfo.SetAccessControl(fileSecurity);
+        // Create the file with the ACL so its content is never readable by other users, even briefly.
+        using var stream = new FileInfo(path).Create(
+            FileMode.Create, FileSystemRights.Write, FileShare.None, 4096, FileOptions.None, fileSecurity);
+        using var writer = new StreamWriter(stream);
+        writer.Write(content);
     }
 
     [SupportedOSPlatform("linux")]
@@ -115,7 +114,7 @@ internal static class AppPaths
     public static string Connections => Path.Combine(AppDataFolder, "connections.json");
 
     /// <summary>
-    /// Path to the persisted connection-encryption master key.
+    /// Path to the encryption key of older releases. The random key in use now is stored next to it as encryption.v2.key.
     /// </summary>
     public static string EncryptionKey => Path.Combine(AppDataFolder, "encryption.key");
 
@@ -123,16 +122,6 @@ internal static class AppPaths
     /// Path to the persisted app lock file.
     /// </summary>
     public static string AppLock => Path.Combine(AppDataFolder, "app-lock.json");
-
-    /// <summary>
-    /// Path to the dashboard configuration file.
-    /// </summary>
-    public static string DashboardConfig => Path.Combine(AppDataFolder, "dashboard.json");
-
-    /// <summary>
-    /// Path to the persisted metric history file.
-    /// </summary>
-    public static string MetricsHistory => Path.Combine(AppDataFolder, "metrics-history.json");
 
     /// <summary>
     /// Path to the alert history file.

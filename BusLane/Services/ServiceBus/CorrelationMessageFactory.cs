@@ -38,7 +38,10 @@ public static class CorrelationMessageFactory
             message.ReplyTo,
             message.ReplyToSessionId,
             message.PartitionKey,
-            message.TimeToLive);
+            message.TimeToLive)
+        {
+            IsBodyIntact = message.IsBodyIntact
+        };
     }
 
     public static CorrelationMessage FromLiveStream(LiveStreamMessage message, CorrelationSourceContext context)
@@ -62,7 +65,10 @@ public static class CorrelationMessageFactory
             message.Body,
             message.EnqueuedAt,
             message.SequenceNumber,
-            CopyProperties(message.Properties));
+            CopyProperties(message.Properties))
+        {
+            IsBodyIntact = message.IsBodyIntact
+        };
     }
 
     private static IReadOnlyDictionary<string, object> CopyProperties(IEnumerable<KeyValuePair<string, object>> properties)

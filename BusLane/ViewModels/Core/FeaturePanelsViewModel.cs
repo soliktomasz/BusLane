@@ -20,7 +20,6 @@ public partial class FeaturePanelsViewModel : ViewModelBase
     private readonly Func<IServiceBusOperations?> _getOperations;
     private readonly Func<ObservableCollection<QueueInfo>> _getQueues;
     private readonly Func<ObservableCollection<TopicInfo>> _getTopics;
-    private readonly Func<ObservableCollection<SubscriptionInfo>> _getSubscriptions;
     private readonly Func<QueueInfo?> _getSelectedQueue;
     private readonly Func<SubscriptionInfo?> _getSelectedSubscription;
     private readonly Action<string> _setStatus;
@@ -55,7 +54,6 @@ public partial class FeaturePanelsViewModel : ViewModelBase
         Func<IServiceBusOperations?> getOperations,
         Func<ObservableCollection<QueueInfo>> getQueues,
         Func<ObservableCollection<TopicInfo>> getTopics,
-        Func<ObservableCollection<SubscriptionInfo>> getSubscriptions,
         Func<QueueInfo?> getSelectedQueue,
         Func<SubscriptionInfo?> getSelectedSubscription,
         Action<string> setStatus,
@@ -77,7 +75,6 @@ public partial class FeaturePanelsViewModel : ViewModelBase
         _getOperations = getOperations;
         _getQueues = getQueues;
         _getTopics = getTopics;
-        _getSubscriptions = getSubscriptions;
         _getSelectedQueue = getSelectedQueue;
         _getSelectedSubscription = getSelectedSubscription;
         _setStatus = setStatus;
@@ -251,12 +248,6 @@ public partial class FeaturePanelsViewModel : ViewModelBase
         {
             await LiveStreamViewModel.StartSubscriptionAsync(selectedSubscription.TopicName, selectedSubscription.Name);
         }
-    }
-
-    [RelayCommand]
-    public async Task EvaluateAlerts()
-    {
-        await _alertService.EvaluateAlertsAsync(_getQueues(), _getSubscriptions());
     }
 
     /// <summary>

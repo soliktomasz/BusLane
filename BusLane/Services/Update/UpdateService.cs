@@ -227,7 +227,7 @@ public class UpdateService : IUpdateService, IDisposable
             LastCheckTime = DateTime.UtcNow,
             SkippedVersion = version,
             RemindLaterDate = null,
-            AutoCheckEnabled = true
+            AutoCheckEnabled = _preferencesService.AutoCheckForUpdates
         });
 
         _availableUpdate = null;
@@ -242,7 +242,7 @@ public class UpdateService : IUpdateService, IDisposable
             LastCheckTime = DateTime.UtcNow,
             SkippedVersion = null,
             RemindLaterDate = DateTime.UtcNow.Add(delay),
-            AutoCheckEnabled = true
+            AutoCheckEnabled = _preferencesService.AutoCheckForUpdates
         });
 
         _availableUpdate = null;

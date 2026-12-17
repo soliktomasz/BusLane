@@ -202,6 +202,106 @@ public class MainWindowViewModelTests
     }
 
     [Fact]
+    public async Task InitializeAsync_AfterAppUpdate_OpensWhatsNewAndSavesLastSeenVersion()
+    {
+        // Arrange
+        var preferences = new TestPreferencesService
+        {
+            HasSeenIntroduction = true,
+            LastSeenVersion = "1.0.0",
+            AutoCheckForUpdates = false
+        };
+        var versionService = Substitute.For<IVersionService>();
+        versionService.InformationalVersion.Returns("1.0.1");
+        versionService.DisplayVersion.Returns("v1.0.1");
+        var whatsNewService = Substitute.For<IWhatsNewService>();
+        whatsNewService.ShouldShowAfterUpdate("1.0.1", "1.0.0", true).Returns(true);
+        whatsNewService.GetReleaseNotesAsync("1.0.1", Arg.Any<CancellationToken>())
+            .Returns(new WhatsNewRelease
+            {
+                Version = "1.0.1",
+                Title = "What's New in BusLane",
+                Summary = "Updated counters.",
+                Source = WhatsNewSource.Bundled
+            });
+        using var sut = CreateSut(preferences, versionService: versionService, whatsNewService: whatsNewService);
+
+        // Act
+        await sut.InitializeAsync();
+        await WaitUntilAsync(() => !sut.WhatsNew.IsLoading);
+
+        // Assert
+        sut.WhatsNew.IsOpen.Should().BeTrue();
+        sut.WhatsNew.VersionBadge.Should().Be("v1.0.1");
+        preferences.LastSeenVersion.Should().Be("1.0.1");
+        preferences.SaveCount.Should().BeGreaterThanOrEqualTo(1);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_WhenVersionAlreadySeen_DoesNotOpenWhatsNew()
+    {
+        // Arrange
+        var preferences = new TestPreferencesService
+        {
+            HasSeenIntroduction = true,
+            LastSeenVersion = "1.0.1",
+            AutoCheckForUpdates = false
+        };
+        var versionService = Substitute.For<IVersionService>();
+        versionService.InformationalVersion.Returns("1.0.1");
+        var whatsNewService = Substitute.For<IWhatsNewService>();
+        whatsNewService.ShouldShowAfterUpdate("1.0.1", "1.0.1", true).Returns(false);
+        using var sut = CreateSut(preferences, versionService: versionService, whatsNewService: whatsNewService);
+
+        // Act
+        await sut.InitializeAsync();
+
+        // Assert
+        sut.WhatsNew.IsOpen.Should().BeFalse();
+        await whatsNewService.DidNotReceiveWithAnyArgs().GetReleaseNotesAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_OnFreshInstall_DoesNotOpenWhatsNewAndDismissIntroStampsVersion()
+    {
+        // Arrange
+        var preferences = new TestPreferencesService
+        {
+            HasSeenIntroduction = false,
+            LastSeenVersion = null,
+            AutoCheckForUpdates = false
+        };
+        var versionService = Substitute.For<IVersionService>();
+        versionService.InformationalVersion.Returns("1.0.1");
+        var whatsNewService = Substitute.For<IWhatsNewService>();
+        using var sut = CreateSut(preferences, versionService: versionService, whatsNewService: whatsNewService);
+
+        // Act
+        await sut.InitializeAsync();
+        var openDuringIntro = sut.WhatsNew.IsOpen;
+        sut.DismissIntroductionSplashCommand.Execute(null);
+
+        // Assert
+        openDuringIntro.Should().BeFalse();
+        preferences.HasSeenIntroduction.Should().BeTrue();
+        preferences.LastSeenVersion.Should().Be("1.0.1");
+    }
+
+    [Fact]
+    public void OpenCommandPaletteCommand_IncludesShowWhatsNewAction()
+    {
+        // Arrange
+        var preferences = new TestPreferencesService { HasSeenIntroduction = true };
+        using var sut = CreateSut(preferences);
+
+        // Act
+        sut.OpenCommandPaletteCommand.Execute(null);
+
+        // Assert
+        sut.CommandPalette.Items.Should().Contain(item => item.Title == "Show What's New");
+    }
+
+    [Fact]
     public void HideEntityPane_WithActiveTab_HidesPaneAndPersistsSessionJson()
     {
         // Arrange
@@ -586,41 +686,6 @@ public class MainWindowViewModelTests
     }
 
     [Fact]
-    public async Task OpenQueueMessages_WhenPreviousLoadDoesNotFinish_ReportsTimeout()
-    {
-        // Arrange
-        var preferences = new TestPreferencesService();
-        var operationsFactory = Substitute.For<IServiceBusOperationsFactory>();
-        var operations = Substitute.For<IConnectionStringOperations>();
-        var queue = CreateQueue("orders");
-        operationsFactory.CreateFromConnectionString(Arg.Any<string>()).Returns(operations);
-        operations.GetQueuesAsync(Arg.Any<CancellationToken>()).Returns([queue]);
-        operations.GetTopicsAsync(Arg.Any<CancellationToken>()).Returns([]);
-        using var sut = CreateSut(preferences, operationsFactory: operationsFactory);
-        var tab = CreateTab("tab-1", preferences);
-        await tab.ConnectWithConnectionStringAsync(
-            SavedConnection.Create(
-                "Orders",
-                "Endpoint=sb://orders.servicebus.windows.net/;SharedAccessKeyName=key;SharedAccessKey=value",
-                ConnectionType.Namespace),
-            operationsFactory);
-        sut.ConnectionTabs.Add(tab);
-        sut.ActiveTab = tab;
-        sut.NamespaceDashboard.EntitySearch.UpdateInventory([queue], [], []);
-        sut.NamespaceDashboard.EntitySearch.Query = "orders";
-        sut.NamespaceDashboard.EntitySearch.SelectedResult = sut.NamespaceDashboard.EntitySearch.Results.Single();
-        tab.MessageOps.IsLoadingMessages = true;
-
-        // Act
-        sut.NamespaceDashboard.EntitySearch.OpenSelectedCommand.Execute(null);
-        await WaitUntilAsync(() => tab.StatusMessage?.Contains("Timed out", StringComparison.Ordinal) == true);
-
-        // Assert
-        tab.StatusMessage.Should().Contain("Timed out");
-        tab.RecentDestinations.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task OpenInboxDeadLetter_SwitchesVisibleWorkspaceBeforeMessageLoadCompletes()
     {
         // Arrange
@@ -656,8 +721,7 @@ public class MainWindowViewModelTests
         scoringService.Rank(
                 Arg.Any<IEnumerable<QueueInfo>>(),
                 Arg.Any<IEnumerable<SubscriptionInfo>>(),
-                Arg.Any<IEnumerable<AlertEvent>>(),
-                Arg.Any<TimeSpan?>())
+                Arg.Any<IEnumerable<AlertEvent>>())
             .Returns([inboxItem]);
         operationsFactory.CreateFromConnectionString(Arg.Any<string>()).Returns(operations);
         operations.GetQueueInfoAsync("orders", Arg.Any<CancellationToken>()).Returns(queue);
@@ -713,8 +777,7 @@ public class MainWindowViewModelTests
         scoringService.Rank(
                 Arg.Any<IEnumerable<QueueInfo>>(),
                 Arg.Any<IEnumerable<SubscriptionInfo>>(),
-                Arg.Any<IEnumerable<AlertEvent>>(),
-                Arg.Any<TimeSpan?>())
+                Arg.Any<IEnumerable<AlertEvent>>())
             .Returns([CreateRankedQueue("session-orders", requiresSession: true)]);
         operationsFactory.CreateFromConnectionString(Arg.Any<string>()).Returns(operations);
         operations.GetQueueInfoAsync("session-orders", Arg.Any<CancellationToken>()).Returns(queue);
@@ -817,8 +880,7 @@ public class MainWindowViewModelTests
         scoringService.Rank(
                 Arg.Any<IEnumerable<QueueInfo>>(),
                 Arg.Any<IEnumerable<SubscriptionInfo>>(),
-                Arg.Any<IEnumerable<AlertEvent>>(),
-                Arg.Any<TimeSpan?>())
+                Arg.Any<IEnumerable<AlertEvent>>())
             .Returns(rankedItems);
         operationsFactory.CreateFromConnectionString(Arg.Any<string>()).Returns(operations);
         operations.GetQueuesAsync(Arg.Any<CancellationToken>()).Returns([firstQueue, secondQueue]);
@@ -904,8 +966,7 @@ public class MainWindowViewModelTests
         scoringService.Rank(
                 Arg.Any<IEnumerable<QueueInfo>>(),
                 Arg.Any<IEnumerable<SubscriptionInfo>>(),
-                Arg.Any<IEnumerable<AlertEvent>>(),
-                Arg.Any<TimeSpan?>())
+                Arg.Any<IEnumerable<AlertEvent>>())
             .Returns([inboxItem]);
         operationsFactory.CreateFromConnectionString(Arg.Any<string>()).Returns(operations);
         operations.GetTopicInfoAsync("topic-a", Arg.Any<CancellationToken>()).Returns(topic);
@@ -1128,7 +1189,8 @@ public class MainWindowViewModelTests
         // Assert
         await alertService.Received(1).EvaluateAlertsAsync(
             Arg.Is<IEnumerable<QueueInfo>>(queues => queues.Single().DeadLetterCount == 500),
-            Arg.Is<IEnumerable<SubscriptionInfo>>(subs => subs.Single().Name == "audit"));
+            Arg.Is<IEnumerable<SubscriptionInfo>>(subs => subs.Single().Name == "audit"),
+            "orders.servicebus.windows.net");
     }
 
     [Fact]
@@ -1147,7 +1209,7 @@ public class MainWindowViewModelTests
         using var sut = CreateSut(preferences, operationsFactory: operationsFactory, alertService: alertService);
         alertService.Rules.Returns([CreateEnabledAlertRule()]);
         sut.ActiveTab = CreateConnectedQueueTab("tab-1", preferences, operationsFactory, "Orders", "orders");
-        alertService.EvaluateAlertsAsync(Arg.Any<IEnumerable<QueueInfo>>(), Arg.Any<IEnumerable<SubscriptionInfo>>())
+        alertService.EvaluateAlertsAsync(Arg.Any<IEnumerable<QueueInfo>>(), Arg.Any<IEnumerable<SubscriptionInfo>>(), Arg.Any<string?>())
             .Returns(async _ =>
             {
                 firstEvaluationStarted.TrySetResult();
@@ -1165,7 +1227,8 @@ public class MainWindowViewModelTests
         // Assert
         await alertService.Received(1).EvaluateAlertsAsync(
             Arg.Any<IEnumerable<QueueInfo>>(),
-            Arg.Any<IEnumerable<SubscriptionInfo>>());
+            Arg.Any<IEnumerable<SubscriptionInfo>>(),
+            Arg.Any<string?>());
     }
 
     private static QueueInfo CreateAlertQueue(string name, long deadLetterCount) => new(
@@ -1581,6 +1644,38 @@ public class MainWindowViewModelTests
     }
 
     [Fact]
+    public async Task BinaryMessage_IsResentWithOriginalBytesAndCannotBeCloned()
+    {
+        // Arrange
+        var preferences = new TestPreferencesService();
+        var operations = Substitute.For<IConnectionStringOperations>();
+        var operationsFactory = Substitute.For<IServiceBusOperationsFactory>();
+        operationsFactory.CreateFromConnectionString(Arg.Any<string>()).Returns(operations);
+        operations.ResendMessagesDetailedAsync(default!, default!).ReturnsForAnyArgs(
+            new BulkOperationExecutionResult(BulkOperationType.Resend, 1, 1, [], "Resent 1 of 1 message(s)"));
+        using var sut = CreateSut(preferences, operationsFactory: operationsFactory);
+        var tab = CreateConnectedTopicTab("tab-1", preferences, operationsFactory, operations, "orders-topic");
+        sut.ConnectionTabs.Add(tab);
+        sut.ActiveTab = tab;
+        tab.Navigation.SelectedQueue = CreateQueue("orders");
+        var raw = new BinaryData(new byte[] { 0xFF, 0x00, 0xC3, 0x28 });
+        var message = new MessageInfo("bin", null, null, raw.ToString(), DateTimeOffset.UtcNow, null, 1, 1, null,
+            new Dictionary<string, object>()) { RawBody = raw };
+
+        // Act
+        await sut.ResendMessageCommand.ExecuteAsync(message);
+        sut.CloneMessageCommand.Execute(message);
+
+        // Assert
+        await operations.Received(1).ResendMessagesDetailedAsync(
+            "orders",
+            Arg.Is<IEnumerable<MessageInfo>>(messages => messages.Single() == message),
+            Arg.Any<IProgress<BulkOperationProgress>?>(),
+            Arg.Any<CancellationToken>());
+        sut.ShowSendMessagePopup.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task CreateSubscriptionAsync_WithValidName_CreatesReloadsAndSelectsSubscription()
     {
         // Arrange
@@ -1797,6 +1892,71 @@ public class MainWindowViewModelTests
     }
 
     [Fact]
+    public async Task DeleteSubscriptionAsync_WhenDeletingAnotherSubscription_RefreshesTheSelectedOne()
+    {
+        // Arrange
+        var preferences = new TestPreferencesService();
+        var operations = Substitute.For<IConnectionStringOperations>();
+        var operationsFactory = Substitute.For<IServiceBusOperationsFactory>();
+        var selected = new SubscriptionInfo("processor", "orders-topic", 1, 1, 0, null, false);
+        var refreshed = selected with { ActiveMessageCount = 5 };
+        var other = new SubscriptionInfo("audit", "orders-topic", 0, 0, 0, null, false);
+        operationsFactory.CreateFromConnectionString(Arg.Any<string>()).Returns(operations);
+        operations.GetTopicInfoAsync("orders-topic", Arg.Any<CancellationToken>())
+            .Returns(new TopicInfo("orders-topic", 1024, 2, null, TimeSpan.FromDays(14)));
+        operations.GetSubscriptionsAsync("orders-topic", Arg.Any<CancellationToken>()).Returns(
+            Task.FromResult<IEnumerable<SubscriptionInfo>>([selected, other]),
+            Task.FromResult<IEnumerable<SubscriptionInfo>>([refreshed]));
+        using var sut = CreateSut(preferences, operationsFactory: operationsFactory);
+        var tab = CreateConnectedTopicTab("tab-1", preferences, operationsFactory, operations, "orders-topic");
+        sut.ConnectionTabs.Add(tab);
+        sut.ActiveTab = tab;
+        tab.Navigation.SelectedSubscription = selected;
+        tab.Navigation.SelectedEntity = selected;
+
+        // Act
+        sut.DeleteSubscriptionRequestCommand.Execute(other);
+        await sut.Confirmation.ExecuteConfirmDialogAsync();
+
+        // Assert
+        tab.Navigation.SelectedSubscription.Should().BeSameAs(refreshed);
+        tab.Navigation.SelectedEntity.Should().BeSameAs(refreshed);
+    }
+
+    [Fact]
+    public async Task SelectTopic_WhenTabChangesDuringLoad_KeepsResultsAndAlertsInTheFirstTab()
+    {
+        // Arrange
+        var preferences = new TestPreferencesService { AutoRefreshMessages = false };
+        var alertService = Substitute.For<IAlertService>();
+        var operations = Substitute.For<IConnectionStringOperations>();
+        var operationsFactory = Substitute.For<IServiceBusOperationsFactory>();
+        operationsFactory.CreateFromConnectionString(Arg.Any<string>()).Returns(operations);
+        var loaded = new TaskCompletionSource<IEnumerable<SubscriptionInfo>>();
+        operations.GetSubscriptionsAsync("events", Arg.Any<CancellationToken>()).Returns(loaded.Task);
+        using var sut = CreateSut(preferences, operationsFactory: operationsFactory, alertService: alertService);
+        var firstTab = CreateConnectedQueueTab("tab-1", preferences, operationsFactory, "Orders", "orders");
+        var secondTab = CreateTab("tab-2", preferences);
+        sut.ConnectionTabs.Add(firstTab);
+        sut.ConnectionTabs.Add(secondTab);
+        sut.ActiveTab = firstTab;
+
+        // Act
+        var select = sut.SelectTopicCommand.ExecuteAsync(new TopicInfo("events", 0, 1, null, TimeSpan.FromDays(14)));
+        sut.ActiveTab = secondTab;
+        loaded.SetResult([new SubscriptionInfo("audit", "events", 3, 0, 3, null, false)]);
+        await select;
+
+        // Assert
+        firstTab.Navigation.TopicSubscriptions.Should().ContainSingle();
+        secondTab.Navigation.TopicSubscriptions.Should().BeEmpty();
+        await alertService.Received(1).EvaluateAlertsAsync(
+            Arg.Any<IEnumerable<QueueInfo>>(),
+            Arg.Is<IEnumerable<SubscriptionInfo>>(subs => subs.Single().Name == "audit"),
+            "orders.servicebus.windows.net");
+    }
+
+    [Fact]
     public async Task ExportMessageAsync_AfterFileDialogServiceIsSet_UsesDialogService()
     {
         // Arrange
@@ -1970,15 +2130,19 @@ public class MainWindowViewModelTests
         IMessageReplayService? messageReplayService = null,
         ICorrelationRefreshDelay? correlationRefreshDelay = null,
         ICorrelationMessageComparisonService? correlationComparisonService = null,
-        INamespaceInboxScoringService? inboxScoringService = null)
+        INamespaceInboxScoringService? inboxScoringService = null,
+        IVersionService? versionService = null,
+        IWhatsNewService? whatsNewService = null)
     {
         auth ??= Substitute.For<IAzureAuthService>();
         var azureResources = Substitute.For<IAzureResourceService>();
         operationsFactory ??= Substitute.For<IServiceBusOperationsFactory>();
         connectionStorage ??= Substitute.For<IConnectionStorageService>();
         var connectionBackupService = Substitute.For<IConnectionBackupService>();
-        var versionService = Substitute.For<IVersionService>();
+        var ownsVersionService = versionService == null;
+        versionService ??= Substitute.For<IVersionService>();
         var liveStreamService = Substitute.For<ILiveStreamService>();
+        liveStreamService.Messages.Returns(System.Reactive.Linq.Observable.Never<LiveStreamMessage>());
         alertService ??= Substitute.For<IAlertService>();
         var notificationService = Substitute.For<INotificationService>();
         updateService ??= Substitute.For<IUpdateService>();
@@ -2013,7 +2177,8 @@ public class MainWindowViewModelTests
             alertService,
             new NamespaceInboxViewModel(inboxScoringService, inboxReviewStore));
 
-        versionService.DisplayVersion.Returns("v1.0.0");
+        if (ownsVersionService)
+            versionService.DisplayVersion.Returns("v1.0.0");
 
         return new MainWindowViewModel(
             auth,
@@ -2038,7 +2203,8 @@ public class MainWindowViewModelTests
             replayAuditStore: replayAuditStore,
             messageReplayService: messageReplayService,
             correlationRefreshDelay: correlationRefreshDelay,
-            correlationComparisonService: correlationComparisonService);
+            correlationComparisonService: correlationComparisonService,
+            whatsNewService: whatsNewService);
     }
 
     private static CorrelationMessage CreateCorrelationMessage(string messageId, long sequenceNumber) =>
@@ -2206,6 +2372,7 @@ public class MainWindowViewModelTests
         public bool AutoCheckForUpdates { get; set; } = true;
         public string? SkippedUpdateVersion { get; set; }
         public DateTime? UpdateRemindLaterDate { get; set; }
+        public string? LastSeenVersion { get; set; }
         public int SaveCount { get; private set; }
 
         public event EventHandler? PreferencesChanged

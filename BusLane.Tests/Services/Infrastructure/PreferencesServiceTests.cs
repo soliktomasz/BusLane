@@ -21,6 +21,25 @@ public class PreferencesServiceTests : IDisposable
     }
 
     [Fact]
+    public void Load_WhenFileIsDamaged_KeepsACopyOfIt()
+    {
+        var directory = Directory.CreateTempSubdirectory("BusLane-PreferencesServiceTests-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "preferences.json");
+            File.WriteAllText(path, "{damaged");
+
+            new PreferencesService(path).Save();
+
+            File.ReadAllText(directory.GetFiles("preferences.json.*.bak").Single().FullName).Should().Be("{damaged");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void Save_WithTelemetryEnabled_IsSeenByStartupTelemetryCheck()
     {
         // Arrange
@@ -153,5 +172,21 @@ public class PreferencesServiceTests : IDisposable
 
         // Assert
         reloaded.Design.Should().Be("Zed");
+    }
+
+    [Fact]
+    public void SaveAndReload_ShouldRoundTripLastSeenVersion()
+    {
+        // Arrange
+        var _sut = new PreferencesService(_preferencesPath);
+        _sut.LastSeenVersion.Should().BeNull();
+        _sut.LastSeenVersion = "1.0.1";
+
+        // Act
+        _sut.Save();
+        var reloaded = new PreferencesService(_preferencesPath);
+
+        // Assert
+        reloaded.LastSeenVersion.Should().Be("1.0.1");
     }
 }

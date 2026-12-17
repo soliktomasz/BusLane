@@ -43,6 +43,7 @@ public class PreferencesService : IPreferencesService
     public bool AutoCheckForUpdates { get; set; } = true;
     public string? SkippedUpdateVersion { get; set; }
     public DateTime? UpdateRemindLaterDate { get; set; }
+    public string? LastSeenVersion { get; set; }
 
     public event EventHandler? PreferencesChanged;
 
@@ -87,12 +88,14 @@ public class PreferencesService : IPreferencesService
                     AutoCheckForUpdates = data.AutoCheckForUpdates;
                     SkippedUpdateVersion = data.SkippedUpdateVersion;
                     UpdateRemindLaterDate = data.UpdateRemindLaterDate;
+                    LastSeenVersion = data.LastSeenVersion;
                 }
             }
         }
         catch
         {
             // Use defaults if loading fails
+            AtomicFile.PreserveUnreadable(_preferencesPath);
         }
     }
 
@@ -132,7 +135,8 @@ public class PreferencesService : IPreferencesService
                 EnableTelemetry = EnableTelemetry,
                 AutoCheckForUpdates = AutoCheckForUpdates,
                 SkippedUpdateVersion = SkippedUpdateVersion,
-                UpdateRemindLaterDate = UpdateRemindLaterDate
+                UpdateRemindLaterDate = UpdateRemindLaterDate,
+                LastSeenVersion = LastSeenVersion
             };
 
             var json = Serialize(data);
@@ -173,5 +177,6 @@ public class PreferencesService : IPreferencesService
         public bool AutoCheckForUpdates { get; set; } = true;
         public string? SkippedUpdateVersion { get; set; }
         public DateTime? UpdateRemindLaterDate { get; set; }
+        public string? LastSeenVersion { get; set; }
     }
 }

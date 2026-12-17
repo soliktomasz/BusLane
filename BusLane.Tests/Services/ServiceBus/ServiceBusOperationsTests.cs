@@ -1,12 +1,12 @@
 namespace BusLane.Tests.Services.ServiceBus;
 
+using Azure.Core.Amqp;
 using Azure.Messaging.ServiceBus;
 using Azure.Messaging.ServiceBus.Administration;
 using BusLane.Models;
 using BusLane.Services.ServiceBus;
 using FluentAssertions;
 using NSubstitute;
-using System.Reflection;
 using Xunit;
 
 public class ServiceBusOperationsTests
@@ -351,92 +351,6 @@ public class ServiceBusOperationsTests
     }
 
     [Fact]
-    public async Task SelectAsync_WithMoreWorkThanBudget_DoesNotExceedConfiguredConcurrency()
-    {
-        // Arrange
-        var activeWorkers = 0;
-        var maxConcurrentWorkers = 0;
-        var items = Enumerable.Range(1, 18).ToArray();
-        const int maxConcurrency = 3;
-        var workerStartedSignals = items
-            .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously))
-            .ToArray();
-        var workerReleaseSignals = items
-            .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously))
-            .ToArray();
-
-        // Act
-        var resultsTask = InvokeBoundedAdminProjectorAsync(
-            items,
-            async (item, ct) =>
-            {
-                var index = item - 1;
-                var inFlight = Interlocked.Increment(ref activeWorkers);
-                UpdateMaxValue(ref maxConcurrentWorkers, inFlight);
-                workerStartedSignals[index].TrySetResult();
-
-                try
-                {
-                    await workerReleaseSignals[index].Task.WaitAsync(ct);
-                    return item * 2;
-                }
-                finally
-                {
-                    Interlocked.Decrement(ref activeWorkers);
-                }
-            },
-            maxConcurrency: maxConcurrency);
-
-        await Task.WhenAll(workerStartedSignals.Take(maxConcurrency).Select(static signal => signal.Task))
-            .WaitAsync(TimeSpan.FromSeconds(1));
-
-        maxConcurrentWorkers.Should().Be(maxConcurrency);
-
-        for (var batchStart = 0; batchStart < items.Length; batchStart += maxConcurrency)
-        {
-            foreach (var signal in workerReleaseSignals.Skip(batchStart).Take(maxConcurrency))
-            {
-                signal.TrySetResult();
-            }
-
-            var nextBatchStart = batchStart + maxConcurrency;
-            if (nextBatchStart >= items.Length)
-            {
-                continue;
-            }
-
-            await Task.WhenAll(workerStartedSignals.Skip(nextBatchStart).Take(Math.Min(maxConcurrency, items.Length - nextBatchStart)).Select(static signal => signal.Task))
-                .WaitAsync(TimeSpan.FromSeconds(1));
-        }
-
-        var results = await resultsTask.WaitAsync(TimeSpan.FromSeconds(1));
-
-        // Assert
-        maxConcurrentWorkers.Should().BeLessThanOrEqualTo(3);
-        results.Should().Equal(items.Select(static item => item * 2));
-    }
-
-    [Fact]
-    public async Task SelectAsync_WhenWorkCompletesOutOfOrder_PreservesSourceOrder()
-    {
-        // Arrange
-        var items = new[] { 1, 2, 3, 4 };
-
-        // Act
-        var results = await InvokeBoundedAdminProjectorAsync(
-            items,
-            async (item, ct) =>
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds((5 - item) * 20), ct);
-                return $"item-{item}";
-            },
-            maxConcurrency: 2);
-
-        // Assert
-        results.Should().Equal("item-1", "item-2", "item-3", "item-4");
-    }
-
-    [Fact]
     public async Task ResubmitDeadLetterMessagesDetailedAsync_ReceivesFromDlqWithoutDeferredLookup()
     {
         // Arrange
@@ -518,7 +432,7 @@ public class ServiceBusOperationsTests
     }
 
     [Fact]
-    public async Task ResubmitDeadLetterMessagesDetailedAsync_WhenSessionRequired_AcceptsSelectedSession()
+    public async Task ResubmitDeadLetterMessagesDetailedAsync_WithSessionMessage_UsesPlainDeadLetterReceiver()
     {
         // Arrange
         var receivedMessage = ServiceBusModelFactory.ServiceBusReceivedMessage(
@@ -526,7 +440,7 @@ public class ServiceBusOperationsTests
             messageId: "target",
             sequenceNumber: 7,
             sessionId: "session-a");
-        var client = new RecordingServiceBusClient([receivedMessage], allowSessionReceiver: true);
+        var client = new RecordingServiceBusClient([receivedMessage]);
         var selectedMessage = new MessageInfo(
             "target", null, "application/json", "target", DateTimeOffset.UtcNow, null,
             7, 1, "session-a", new Dictionary<string, object>());
@@ -537,13 +451,101 @@ public class ServiceBusOperationsTests
             "orders",
             null,
             [selectedMessage],
-            requiresSession: true,
             ct: CancellationToken.None);
 
         // Assert
         result.SucceededCount.Should().Be(1);
-        client.AcceptedSessionId.Should().Be("session-a");
-        client.SessionReceiver.CompletedSequenceNumbers.Should().ContainSingle().Which.Should().Be(7);
+        client.SessionAcceptWasCalled.Should().BeFalse();
+        client.CreatedReceiverOptions!.SubQueue.Should().Be(SubQueue.DeadLetter);
+        client.Receiver.CompletedSequenceNumbers.Should().ContainSingle().Which.Should().Be(7);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task DeleteMessagesDetailedAsync_WhenBrokerRefusesSessionReceiver_UsesPlainReceiver(
+        bool deadLetter,
+        bool requiresSession)
+    {
+        // Sessions are refused on dead-letter queues and on entities that do not require them,
+        // even when the message itself carries a session ID.
+        var message = ServiceBusModelFactory.ServiceBusReceivedMessage(
+            BinaryData.FromString("target"), messageId: "target", sequenceNumber: 7, sessionId: "session-a");
+        var client = new RecordingServiceBusClient([message]);
+
+        var result = await ServiceBusOperations.DeleteMessagesDetailedAsync(
+            client, "orders", null, [new MessageIdentifier(7, "target", "session-a")],
+            deadLetter, requiresSession: requiresSession);
+
+        result.SucceededCount.Should().Be(1);
+        client.SessionAcceptWasCalled.Should().BeFalse();
+        client.Receiver.CompletedSequenceNumbers.Should().Equal(7);
+    }
+
+    [Fact]
+    public async Task DeleteMessagesDetailedAsync_WhenSequenceNumberBelongsToAnotherMessage_LeavesItAlone()
+    {
+        var message = ServiceBusModelFactory.ServiceBusReceivedMessage(
+            BinaryData.FromString("b"), messageId: "from-queue-b", sequenceNumber: 7);
+        var client = new RecordingServiceBusClient([message]);
+
+        var result = await ServiceBusOperations.DeleteMessagesDetailedAsync(
+            client, "queue-b", null, [new MessageIdentifier(7, "from-queue-a")], deadLetter: false);
+
+        result.SucceededCount.Should().Be(0);
+        client.Receiver.CompletedSequenceNumbers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ReceiveMessagesAsync_FromDeadLetterOfSessionEntity_UsesPlainReceiverAndCanSettle()
+    {
+        var message = ServiceBusModelFactory.ServiceBusReceivedMessage(
+            BinaryData.FromString("dead"), messageId: "dead", sequenceNumber: 7, sessionId: "session-a");
+        var client = new RecordingServiceBusClient([message]);
+
+        var received = await ServiceBusOperations.ReceiveMessagesAsync(
+            client, "orders", null, 10, deadLetter: true, requiresSession: true, sessionId: null, CancellationToken.None);
+        await ServiceBusOperations.CompleteMessageAsync(client, received.Single(), CancellationToken.None);
+
+        client.SessionAcceptWasCalled.Should().BeFalse();
+        client.Receiver.CompletedSequenceNumbers.Should().Equal(7);
+    }
+
+    [Fact]
+    public async Task ResendMessagesDetailedAsync_WithValueBody_ShowsTextAndKeepsBodyType()
+    {
+        var amqp = new AmqpAnnotatedMessage(AmqpMessageBody.FromValue("jms text"));
+        amqp.Header.DeliveryCount = 1;
+        var message = ServiceBusOperations.MapToMessageInfo(
+            ServiceBusReceivedMessage.FromAmqpMessage(amqp, BinaryData.FromBytes(Guid.NewGuid().ToByteArray())));
+        var client = new RecordingServiceBusClient();
+
+        await ServiceBusOperations.ResendMessagesDetailedAsync(client, "orders", [message]);
+
+        message.Body.Should().Be("jms text");
+        client.Sender.SentMessages.Single().GetRawAmqpMessage().Body.TryGetValue(out var value).Should().BeTrue();
+        value.Should().Be("jms text");
+    }
+
+    [Theory]
+    [InlineData(ServiceBusFailureReason.ServiceTimeout, 0, 2)]
+    [InlineData(ServiceBusFailureReason.MessageSizeExceeded, 2, 0)]
+    public async Task ResendMessagesDetailedAsync_WhenBatchFails_ResendsOnlyIfBrokerRefusedTheBatch(
+        ServiceBusFailureReason reason,
+        int expectedSingleSends,
+        int expectedNonRetryable)
+    {
+        // After a timeout the broker may already hold the batch; sending again would duplicate it.
+        var client = new RecordingServiceBusClient();
+        client.Sender.BatchFailure = new ServiceBusException("batch failed", reason);
+        var messages = Enumerable.Range(1, 2).Select(i => new MessageInfo(
+            $"m{i}", null, null, "body", DateTimeOffset.UtcNow, null, i, 1, null, new Dictionary<string, object>()));
+
+        var result = await ServiceBusOperations.ResendMessagesDetailedAsync(client, "orders", messages);
+
+        client.Sender.SentMessages.Should().HaveCount(expectedSingleSends);
+        result.NonRetryableFailureCount.Should().Be(expectedNonRetryable);
+        result.CanResume.Should().BeFalse();
     }
 
     [Fact]
@@ -594,6 +596,151 @@ public class ServiceBusOperationsTests
         result.SucceededCount.Should().Be(150);
         receiver.CompletedSequenceNumbers.Should().OnlyContain(sequence => sequence <= 150);
         messages.Should().OnlyContain(message => message.SequenceNumber >= 1000);
+    }
+
+    [Fact]
+    public async Task PurgeMessagesDetailedAsync_OnSessionEntity_DrainsEverySessionAndStopsAtNewMessages()
+    {
+        // Arrange - session-b also has a message sent after the purge starts
+        var old = DateTimeOffset.UtcNow.AddHours(-1);
+        var client = new SessionQueueClient(
+        [
+            ServiceBusModelFactory.ServiceBusReceivedMessage(sequenceNumber: 1, sessionId: "session-a", enqueuedTime: old),
+            ServiceBusModelFactory.ServiceBusReceivedMessage(sequenceNumber: 2, sessionId: "session-b", enqueuedTime: old),
+            ServiceBusModelFactory.ServiceBusReceivedMessage(sequenceNumber: 3, sessionId: "session-b", enqueuedTime: DateTimeOffset.UtcNow.AddMinutes(5)),
+            ServiceBusModelFactory.ServiceBusReceivedMessage(sequenceNumber: 4, sessionId: "session-c", enqueuedTime: old)
+        ]);
+
+        // Act
+        var result = await ServiceBusOperations.PurgeMessagesDetailedAsync(
+            client, "orders", null, deadLetter: false, requiresSession: true);
+
+        // Assert
+        result.SucceededCount.Should().Be(3);
+        client.Messages.Should().ContainSingle().Which.SequenceNumber.Should().Be(3);
+        client.LockedSessions.Should().BeEmpty();
+    }
+
+    private static ServiceBusReceivedMessage SessionMessage(long sequenceNumber, string sessionId, bool isNew = false) =>
+        ServiceBusModelFactory.ServiceBusReceivedMessage(
+            sequenceNumber: sequenceNumber,
+            sessionId: sessionId,
+            enqueuedTime: isNew ? DateTimeOffset.UtcNow.AddMinutes(5) : DateTimeOffset.UtcNow.AddHours(-1));
+
+    [Fact]
+    public async Task PurgeMessagesDetailedAsync_WhenAHeldSessionLockExpires_StillDrainsTheNextSession()
+    {
+        var client = new SessionQueueClient([SessionMessage(1, "session-a", isNew: true), SessionMessage(2, "session-b")])
+        {
+            ExpiringSession = "session-a",
+            Expirations = 1
+        };
+
+        var result = await ServiceBusOperations.PurgeMessagesDetailedAsync(
+            client, "orders", null, deadLetter: false, requiresSession: true);
+
+        result.SucceededCount.Should().Be(1);
+        result.Status.Should().Be(BulkOperationCompletionStatus.Succeeded);
+        client.Messages.Should().ContainSingle().Which.SequenceNumber.Should().Be(1);
+        client.LockedSessions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PurgeMessagesDetailedAsync_WhenASessionIsInUseElsewhere_ReportsPartialResult()
+    {
+        var client = new SessionQueueClient([SessionMessage(1, "session-a"), SessionMessage(2, "session-b")]);
+        client.LockedSessions["session-b"] = new object();
+
+        var result = await ServiceBusOperations.PurgeMessagesDetailedAsync(
+            client, "orders", null, deadLetter: false, requiresSession: true);
+
+        result.SucceededCount.Should().Be(1);
+        result.Status.Should().Be(BulkOperationCompletionStatus.PartialFailure);
+        result.FinalSummary.Should().Contain("sessions");
+    }
+
+    [Fact]
+    public async Task PurgeMessagesDetailedAsync_WhenAHeldSessionKeepsComingBack_StopsAndReportsPartialResult()
+    {
+        var client = new SessionQueueClient([SessionMessage(1, "session-a", isNew: true), SessionMessage(2, "session-b")])
+        {
+            ExpiringSession = "session-a",
+            Expirations = int.MaxValue
+        };
+
+        var result = await ServiceBusOperations.PurgeMessagesDetailedAsync(
+            client, "orders", null, deadLetter: false, requiresSession: true);
+
+        result.SucceededCount.Should().Be(0);
+        result.Status.Should().Be(BulkOperationCompletionStatus.PartialFailure);
+        client.LockedSessions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PurgeMessagesDetailedAsync_WhenTheFinalCheckFails_DoesNotReportSuccess()
+    {
+        var client = new SessionQueueClient([SessionMessage(1, "session-a")])
+        {
+            PeekFailure = new ServiceBusException("peek failed", ServiceBusFailureReason.ServiceTimeout)
+        };
+
+        var result = await ServiceBusOperations.PurgeMessagesDetailedAsync(
+            client, "orders", null, deadLetter: false, requiresSession: true);
+
+        result.SucceededCount.Should().Be(1);
+        result.Status.Should().Be(BulkOperationCompletionStatus.PartialFailure);
+        result.FinalSummary.Should().Contain("Could not check");
+    }
+
+    [Fact]
+    public async Task PurgeMessagesDetailedAsync_WhenADeleteFails_ReportsTheMessagesAlreadyDeleted()
+    {
+        var client = new SessionQueueClient([SessionMessage(1, "session-a"), SessionMessage(2, "session-a"), SessionMessage(3, "session-b")])
+        {
+            FailCompleteOf = 2
+        };
+
+        var result = await ServiceBusOperations.PurgeMessagesDetailedAsync(
+            client, "orders", null, deadLetter: false, requiresSession: true);
+
+        result.SucceededCount.Should().Be(1);
+        result.Status.Should().Be(BulkOperationCompletionStatus.PartialFailure);
+        result.FinalSummary.Should().Contain("Lock lost");
+        client.LockedSessions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ReceiveMessagesAsync_FromDeadLetterWithSession_FindsMessagesBehindOtherSessions()
+    {
+        var messages = Enumerable.Range(1, 150).Select(i => SessionMessage(i, i == 150 ? "session-b" : "session-a")).ToList();
+        var receiver = new BrokerLikeReceiver(messages);
+
+        var received = await ServiceBusOperations.ReceiveMessagesAsync(
+            new SingleReceiverClient(receiver), "orders", null, 10, deadLetter: true, requiresSession: true,
+            sessionId: "session-b", CancellationToken.None);
+
+        received.Should().ContainSingle().Which.Message.SequenceNumber.Should().Be(150);
+        receiver.DeliveryCounts.Values.Should().OnlyContain(count => count == 1);
+        receiver.LockedSequenceNumbers.Should().Equal(150);
+    }
+
+    [Theory]
+    [InlineData(ServiceBusFailureReason.ServiceTimeout, false)]
+    [InlineData(ServiceBusFailureReason.ServiceBusy, true)]
+    public async Task ResubmitDeadLetterMessagesDetailedAsync_WhenSendFails_IsRetryableOnlyIfNothingWasSent(
+        ServiceBusFailureReason reason,
+        bool expectedCanResume)
+    {
+        var client = new RecordingServiceBusClient(
+            [ServiceBusModelFactory.ServiceBusReceivedMessage(messageId: "m1", sequenceNumber: 1)]);
+        client.Sender.SendFailure = new ServiceBusException("send failed", reason);
+
+        var result = await ServiceBusOperations.ResubmitDeadLetterMessagesDetailedAsync(
+            client, "orders", null,
+            [new MessageInfo("m1", null, null, "", DateTimeOffset.UtcNow, null, 1, 1, null, new Dictionary<string, object>())]);
+
+        result.SucceededCount.Should().Be(0);
+        result.CanResume.Should().Be(expectedCanResume);
     }
 
     [Fact(Skip = "Integration test - requires Service Bus client setup. Functionality verified through manual testing.")]
@@ -682,6 +829,81 @@ public class ServiceBusOperationsTests
         }
     }
 
+    /// <summary>Offers the first unlocked session with messages, and times out when there is none.</summary>
+    private sealed class SessionQueueClient(List<ServiceBusReceivedMessage> messages) : ServiceBusClient
+    {
+        public List<ServiceBusReceivedMessage> Messages => messages;
+        public Dictionary<string, object> LockedSessions { get; } = [];
+        public string? ExpiringSession { get; init; }
+        public int Expirations { get; set; }
+        public ServiceBusException? PeekFailure { get; init; }
+        public long? FailCompleteOf { get; init; }
+
+        public override ServiceBusReceiver CreateReceiver(string queueName, ServiceBusReceiverOptions options) =>
+            new FakeReceiver(messages) { PeekFailure = PeekFailure };
+
+        public override Task<ServiceBusSessionReceiver> AcceptNextSessionAsync(
+            string queueName,
+            ServiceBusSessionReceiverOptions options,
+            CancellationToken cancellationToken = default)
+        {
+            if (Expirations > 0 && ExpiringSession != null && LockedSessions.Remove(ExpiringSession))
+            {
+                Expirations--;
+            }
+
+            var sessionId = messages.Select(message => message.SessionId).FirstOrDefault(id => !LockedSessions.ContainsKey(id));
+            if (sessionId == null)
+            {
+                throw new ServiceBusException("No session", ServiceBusFailureReason.ServiceTimeout);
+            }
+
+            var receiver = new Receiver(this, sessionId);
+            LockedSessions[sessionId] = receiver;
+            return Task.FromResult<ServiceBusSessionReceiver>(receiver);
+        }
+
+        private sealed class Receiver(SessionQueueClient client, string sessionId) : ServiceBusSessionReceiver
+        {
+            public override string SessionId => sessionId;
+
+            public override Task<IReadOnlyList<ServiceBusReceivedMessage>> ReceiveMessagesAsync(
+                int maxMessages,
+                TimeSpan? maxWaitTime = null,
+                CancellationToken cancellationToken = default) =>
+                Task.FromResult<IReadOnlyList<ServiceBusReceivedMessage>>(
+                    client.Messages.Where(message => message.SessionId == sessionId).Take(maxMessages).ToList());
+
+            public override Task CompleteMessageAsync(
+                ServiceBusReceivedMessage message,
+                CancellationToken cancellationToken = default)
+            {
+                if (message.SequenceNumber == client.FailCompleteOf)
+                {
+                    return Task.FromException(new ServiceBusException("Lock lost", ServiceBusFailureReason.SessionLockLost));
+                }
+
+                client.Messages.Remove(message);
+                return Task.CompletedTask;
+            }
+
+            public override Task AbandonMessageAsync(
+                ServiceBusReceivedMessage message,
+                IDictionary<string, object>? propertiesToModify = null,
+                CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+            public override ValueTask DisposeAsync()
+            {
+                if (client.LockedSessions.GetValueOrDefault(sessionId) == this)
+                {
+                    client.LockedSessions.Remove(sessionId);
+                }
+
+                return ValueTask.CompletedTask;
+            }
+        }
+    }
+
     private sealed class SingleReceiverClient(ServiceBusReceiver receiver) : ServiceBusClient
     {
         public FakeSender Sender { get; } = new();
@@ -705,6 +927,7 @@ public class ServiceBusOperationsTests
 
         public List<long> CompletedSequenceNumbers { get; } = [];
         public Dictionary<long, int> DeliveryCounts { get; } = [];
+        public IReadOnlyCollection<long> LockedSequenceNumbers => _locked;
 
         public override Task<IReadOnlyList<ServiceBusReceivedMessage>> ReceiveMessagesAsync(
             int maxMessages,
@@ -775,6 +998,7 @@ public class ServiceBusOperationsTests
         private bool _received;
 
         public bool DeferredReceiveWasCalled { get; private set; }
+        public ServiceBusException? PeekFailure { get; init; }
         public List<long> CompletedSequenceNumbers { get; } = [];
         public List<long> AbandonedSequenceNumbers { get; } = [];
 
@@ -783,6 +1007,11 @@ public class ServiceBusOperationsTests
             long? fromSequenceNumber,
             CancellationToken cancellationToken = default)
         {
+            if (PeekFailure != null)
+            {
+                return Task.FromException<IReadOnlyList<ServiceBusReceivedMessage>>(PeekFailure);
+            }
+
             var filteredMessages = fromSequenceNumber.HasValue
                 ? messages.Where(message => message.SequenceNumber >= fromSequenceNumber.Value)
                 : messages;
@@ -869,57 +1098,31 @@ public class ServiceBusOperationsTests
     private sealed class FakeSender : ServiceBusSender
     {
         public List<ServiceBusMessage> SentMessages { get; } = [];
+        public ServiceBusException? BatchFailure { get; set; }
+        public ServiceBusException? SendFailure { get; set; }
 
         public override Task SendMessageAsync(ServiceBusMessage message, CancellationToken cancellationToken = default)
         {
+            if (SendFailure != null)
+            {
+                return Task.FromException(SendFailure);
+            }
+
             SentMessages.Add(message);
             return Task.CompletedTask;
         }
 
         public override Task SendMessagesAsync(IEnumerable<ServiceBusMessage> messages, CancellationToken cancellationToken = default)
         {
+            if (BatchFailure != null)
+            {
+                return Task.FromException(BatchFailure);
+            }
+
             SentMessages.AddRange(messages);
             return Task.CompletedTask;
         }
 
         public override ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
-    private static async Task<IReadOnlyList<TResult>> InvokeBoundedAdminProjectorAsync<TSource, TResult>(
-        IReadOnlyList<TSource> source,
-        Func<TSource, CancellationToken, Task<TResult>> projector,
-        int maxConcurrency,
-        CancellationToken ct = default)
-    {
-        var helperType = typeof(ConnectionStringOperations).Assembly.GetType("BusLane.Services.ServiceBus.BoundedAdminProjector");
-        helperType.Should().NotBeNull();
-
-        var selectAsync = helperType!.GetMethod("SelectAsync", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-        selectAsync.Should().NotBeNull();
-
-        var genericMethod = selectAsync!.MakeGenericMethod(typeof(TSource), typeof(TResult));
-        var task = (Task)genericMethod.Invoke(null, [source, projector, maxConcurrency, ct])!;
-        await task;
-
-        var resultProperty = task.GetType().GetProperty("Result");
-        resultProperty.Should().NotBeNull();
-        return (IReadOnlyList<TResult>)resultProperty!.GetValue(task)!;
-    }
-
-    private static void UpdateMaxValue(ref int target, int candidate)
-    {
-        while (true)
-        {
-            var current = target;
-            if (candidate <= current)
-            {
-                return;
-            }
-
-            if (Interlocked.CompareExchange(ref target, candidate, current) == current)
-            {
-                return;
-            }
-        }
     }
 }

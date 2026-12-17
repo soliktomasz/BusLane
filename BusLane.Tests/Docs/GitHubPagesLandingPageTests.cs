@@ -21,41 +21,39 @@ public partial class GitHubPagesLandingPageTests
 
         // Assert
         heading.Success.Should().BeTrue("the landing page should expose one primary heading");
-        NormalizeText(heading.Groups[1].Value).Should().Be("Service Bus, under control.");
-        html.Should().Contain("class=\"hero-media\"");
+        NormalizeText(heading.Groups[1].Value).Should().Be("Know what’s happening in your Service Bus.");
     }
 
-    /// <summary>Verifies the page supports system dark mode and reduced-motion preferences.</summary>
+    /// <summary>Verifies the page respects the reduced-motion preference.</summary>
     [Fact]
-    public void LandingPage_DisplayPreferences_ProvideDarkAndReducedMotionModes()
+    public void LandingPage_DisplayPreferences_ProvideReducedMotionMode()
     {
         // Arrange
-        var html = ReadLandingPage();
+        var css = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "docs", "assets", "site.css"));
 
         // Act
-        var supportsDarkMode = html.Contains("prefers-color-scheme: dark", StringComparison.Ordinal);
-        var supportsReducedMotion = html.Contains("prefers-reduced-motion: reduce", StringComparison.Ordinal);
+        var supportsReducedMotion = css.Contains("prefers-reduced-motion: reduce", StringComparison.Ordinal);
 
         // Assert
-        supportsDarkMode.Should().BeTrue("the page should follow the visitor's system theme");
         supportsReducedMotion.Should().BeTrue("the page should avoid forced motion");
     }
 
-    /// <summary>Verifies the screenshot gallery uses accessible tabs and local image assets.</summary>
+    /// <summary>Verifies the screenshot gallery uses accessible view buttons and local image assets.</summary>
     [Fact]
-    public void LandingPage_ScreenshotGallery_UsesAccessibleLocalTabs()
+    public void LandingPage_ScreenshotGallery_UsesAccessibleLocalViews()
     {
         // Arrange
         var repositoryRoot = FindRepositoryRoot();
         var html = ReadLandingPage();
 
         // Act
-        var tabs = GalleryTabRegex().Matches(html);
+        var views = GalleryViewRegex().Matches(html);
         var localImages = LocalImageRegex().Matches(html).Select(match => match.Groups[1].Value).Distinct();
 
         // Assert
-        tabs.Should().HaveCount(3);
-        tabs.Count(match => match.Value.Contains("aria-selected=\"true\"", StringComparison.Ordinal)).Should().Be(1);
+        views.Should().HaveCount(4);
+        views.Count(match => match.Value.Contains("aria-pressed=\"true\"", StringComparison.Ordinal)).Should().Be(1);
+        views.Should().OnlyContain(match => html.Contains($"id=\"{match.Groups[1].Value}\""), "every button should control an existing screenshot");
         localImages.Should().OnlyContain(
             path => File.Exists(Path.Combine(repositoryRoot, "docs", path)),
             "every rendered image should ship inside the GitHub Pages artifact");
@@ -122,8 +120,8 @@ public partial class GitHubPagesLandingPageTests
     [GeneratedRegex("<h1[^>]*>(.*?)</h1>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex HeadingRegex();
 
-    [GeneratedRegex("<button[^>]*class=\"gallery-tab\"[^>]*role=\"tab\"[^>]*>", RegexOptions.IgnoreCase)]
-    private static partial Regex GalleryTabRegex();
+    [GeneratedRegex("<button[^>]*aria-pressed=\"(?:true|false)\"[^>]*aria-controls=\"([^\"]+)\"[^>]*>", RegexOptions.IgnoreCase)]
+    private static partial Regex GalleryViewRegex();
 
     [GeneratedRegex("(?:src|data-image)=\"(?!https?://|data:|#)([^\"]+\\.(?:png|jpe?g|webp))\"", RegexOptions.IgnoreCase)]
     private static partial Regex LocalImageRegex();

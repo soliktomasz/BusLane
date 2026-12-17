@@ -25,5 +25,10 @@ public interface IEncryptionService
     /// <param name="text">The text to check.</param>
     /// <returns>True if the text appears to be encrypted.</returns>
     bool IsEncrypted(string text);
+
+    /// <summary>
+    /// Checks if a string was encrypted by an older release with a guessable key and should be encrypted again.
+    /// </summary>
+    bool IsLegacyEncrypted(string text);
 }
 

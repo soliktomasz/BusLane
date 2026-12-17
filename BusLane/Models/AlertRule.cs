@@ -34,5 +34,6 @@ public record AlertEvent(
     string EntityType, // "Queue", "Topic", "Subscription"
     double CurrentValue,
     DateTimeOffset TriggeredAt,
-    bool IsAcknowledged = false
+    bool IsAcknowledged = false,
+    string? NamespaceEndpoint = null
 );

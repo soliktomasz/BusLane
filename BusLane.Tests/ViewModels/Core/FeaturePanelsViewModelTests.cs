@@ -1,5 +1,6 @@
 namespace BusLane.Tests.ViewModels.Core;
 
+using System.Reactive.Linq;
 using BusLane.Models;
 using BusLane.Services.Monitoring;
 using BusLane.Services.ServiceBus;
@@ -159,12 +160,14 @@ public class FeaturePanelsViewModelTests
         auditStore.LoadAsync(Arg.Any<CancellationToken>()).Returns([]);
         var replayService = Substitute.For<IMessageReplayService>();
         var destination = new ReplayDestination("namespace", ConnectionEnvironment.Test, "orders", "Queue", false);
+        liveStreamService ??= Substitute.For<ILiveStreamService>();
+        // A substituted observable would emit one null message, which the real service never does
+        liveStreamService.Messages.Returns(Observable.Never<LiveStreamMessage>());
         return new FeaturePanelsViewModel(
-            liveStreamService ?? Substitute.For<ILiveStreamService>(),
+            liveStreamService,
             Substitute.For<IAlertService>(),
             Substitute.For<INotificationService>(),
             () => Substitute.For<IServiceBusOperations>(),
-            () => [],
             () => [],
             () => [],
             () => selectedQueue,

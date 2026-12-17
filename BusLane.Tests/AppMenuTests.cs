@@ -15,6 +15,7 @@ public class AppMenuTests
         xaml.Should().Contain("<NativeMenu.Menu>");
         xaml.Should().Contain("<NativeMenuItem Header=\"About BusLane\" Click=\"AboutMenuItem_OnClick\"/>");
         xaml.Should().Contain("<NativeMenuItem Header=\"Show Introduction\" Click=\"ShowIntroductionMenuItem_OnClick\"/>");
+        xaml.Should().Contain("<NativeMenuItem Header=\"What's New\" Click=\"WhatsNewMenuItem_OnClick\"/>");
         xaml.Should().Contain("<NativeMenuItem Header=\"Check for Updates...\" Click=\"CheckForUpdatesMenuItem_OnClick\"/>");
     }
 
@@ -26,11 +27,12 @@ public class AppMenuTests
         EventHandler onShowLogViewerClick = (_, _) => { };
         EventHandler onShowTerminalClick = (_, _) => { };
         EventHandler onShowIntroductionClick = (_, _) => { };
+        EventHandler onWhatsNewClick = (_, _) => { };
         EventHandler onCheckForUpdatesClick = (_, _) => { };
         EventHandler onAboutClick = (_, _) => { };
 
         // Act
-        var menu = App.CreateMacMenu(onToggleFullscreenClick, onShowLogViewerClick, onShowTerminalClick, onShowIntroductionClick, onCheckForUpdatesClick, onAboutClick);
+        var menu = App.CreateMacMenu(onToggleFullscreenClick, onShowLogViewerClick, onShowTerminalClick, onShowIntroductionClick, onWhatsNewClick, onCheckForUpdatesClick, onAboutClick);
 
         // Assert
         menu.Items.Should().HaveCount(2);
@@ -55,7 +57,7 @@ public class AppMenuTests
         var helpItem = menu.Items[1].Should().BeOfType<NativeMenuItem>().Subject;
         helpItem.Header.Should().Be("Help");
         helpItem.Menu.Should().NotBeNull();
-        helpItem.Menu!.Items.Should().HaveCount(3);
+        helpItem.Menu!.Items.Should().HaveCount(4);
 
         var aboutItem = helpItem.Menu.Items[0].Should().BeOfType<NativeMenuItem>().Subject;
         aboutItem.Header.Should().Be("About BusLane");
@@ -65,7 +67,11 @@ public class AppMenuTests
         showIntroductionItem.Header.Should().Be("Show Introduction");
         showIntroductionItem.HasClickHandlers.Should().BeTrue();
 
-        var checkForUpdatesItem = helpItem.Menu.Items[2].Should().BeOfType<NativeMenuItem>().Subject;
+        var whatsNewItem = helpItem.Menu.Items[2].Should().BeOfType<NativeMenuItem>().Subject;
+        whatsNewItem.Header.Should().Be("What's New");
+        whatsNewItem.HasClickHandlers.Should().BeTrue();
+
+        var checkForUpdatesItem = helpItem.Menu.Items[3].Should().BeOfType<NativeMenuItem>().Subject;
         checkForUpdatesItem.Header.Should().Be("Check for Updates...");
         checkForUpdatesItem.HasClickHandlers.Should().BeTrue();
     }

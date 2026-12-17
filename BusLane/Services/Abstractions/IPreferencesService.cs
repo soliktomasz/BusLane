@@ -36,6 +36,7 @@ public interface IPreferencesService
     bool AutoCheckForUpdates { get; set; }
     string? SkippedUpdateVersion { get; set; }
     DateTime? UpdateRemindLaterDate { get; set; }
+    string? LastSeenVersion { get; set; }
 
     void Save();
     void Load();

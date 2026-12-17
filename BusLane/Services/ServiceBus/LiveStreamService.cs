@@ -157,11 +157,13 @@ public class LiveStreamService : ILiveStreamService
                         {
                             lastSequenceNumber = msg.SequenceNumber;
 
+                            var source = ServiceBusOperations.MapToMessageInfo(msg);
+                            var streamBody = CreateStreamBody(BinaryData.FromString(source.Body));
                             var liveMessage = new LiveStreamMessage(
                                 msg.MessageId,
                                 msg.CorrelationId,
                                 msg.ContentType,
-                                CreateStreamBody(msg.Body),
+                                streamBody,
                                 msg.EnqueuedTime,
                                 subscriptionName ?? entityName,
                                 subscriptionName != null ? "Subscription" : "Queue",
@@ -169,7 +171,10 @@ public class LiveStreamService : ILiveStreamService
                                 msg.SequenceNumber,
                                 msg.SessionId,
                                 msg.ApplicationProperties.ToDictionary(kvp => kvp.Key, kvp => kvp.Value)
-                            );
+                            )
+                            {
+                                IsBodyIntact = source.IsBodyIntact && streamBody == source.Body
+                            };
 
                             EmitMessage(liveMessage);
                         }

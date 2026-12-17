@@ -58,15 +58,17 @@ public class ConnectionStringOperations : ServiceBusOperationsBase, IConnectionS
 
         ct.ThrowIfCancellationRequested();
 
-        var runtimeResults = await BoundedAdminProjector.SelectAsync(
-            queueProperties,
-            (queue, token) => AdminClient.GetQueueRuntimePropertiesAsync(queue.Name, token),
-            BoundedAdminProjector.DefaultMaxConcurrency,
-            ct);
+        var runtimeByName = new Dictionary<string, QueueRuntimeProperties>(StringComparer.OrdinalIgnoreCase);
+        await foreach (var runtime in AdminClient.GetQueuesRuntimePropertiesAsync(ct))
+        {
+            runtimeByName[runtime.Name] = runtime;
+        }
 
-        // Combine properties and runtime info
-        return queueProperties.Zip(runtimeResults, (queue, runtime) =>
-            MapToQueueInfo(queue, runtime.Value)).ToList();
+        // A queue deleted between the two listings has no runtime info and is left out
+        return queueProperties
+            .Where(queue => runtimeByName.ContainsKey(queue.Name))
+            .Select(queue => MapToQueueInfo(queue, runtimeByName[queue.Name]))
+            .ToList();
     }
 
     public override async Task<QueueInfo?> GetQueueInfoAsync(string queueName, CancellationToken ct = default)
@@ -101,15 +103,16 @@ public class ConnectionStringOperations : ServiceBusOperationsBase, IConnectionS
 
         ct.ThrowIfCancellationRequested();
 
-        var runtimeResults = await BoundedAdminProjector.SelectAsync(
-            topicProperties,
-            (topic, token) => AdminClient.GetTopicRuntimePropertiesAsync(topic.Name, token),
-            BoundedAdminProjector.DefaultMaxConcurrency,
-            ct);
+        var runtimeByName = new Dictionary<string, TopicRuntimeProperties>(StringComparer.OrdinalIgnoreCase);
+        await foreach (var runtime in AdminClient.GetTopicsRuntimePropertiesAsync(ct))
+        {
+            runtimeByName[runtime.Name] = runtime;
+        }
 
-        // Combine properties and runtime info
-        return topicProperties.Zip(runtimeResults, (topic, runtime) =>
-            MapToTopicInfo(topic, runtime.Value)).ToList();
+        return topicProperties
+            .Where(topic => runtimeByName.ContainsKey(topic.Name))
+            .Select(topic => MapToTopicInfo(topic, runtimeByName[topic.Name]))
+            .ToList();
     }
 
     public async Task<TopicInfo?> GetTopicInfoAsync(string topicName, CancellationToken ct = default)
@@ -142,20 +145,24 @@ public class ConnectionStringOperations : ServiceBusOperationsBase, IConnectionS
         if (subscriptionProperties.Count == 0)
             return [];
 
-        var runtimeResults = await BoundedAdminProjector.SelectAsync(
-            subscriptionProperties,
-            (subscription, token) => AdminClient.GetSubscriptionRuntimePropertiesAsync(topicName, subscription.SubscriptionName, token),
-            BoundedAdminProjector.DefaultMaxConcurrency,
-            ct);
+        var runtimeByName = new Dictionary<string, SubscriptionRuntimeProperties>(StringComparer.OrdinalIgnoreCase);
+        await foreach (var runtime in AdminClient.GetSubscriptionsRuntimePropertiesAsync(topicName, ct))
+        {
+            runtimeByName[runtime.SubscriptionName] = runtime;
+        }
 
         // Combine properties and runtime info
-        return subscriptionProperties.Zip(runtimeResults, (sub, runtime) => new SubscriptionInfo(
+        return (
+            from sub in subscriptionProperties
+            where runtimeByName.ContainsKey(sub.SubscriptionName)
+            let runtime = runtimeByName[sub.SubscriptionName]
+            select new SubscriptionInfo(
             sub.SubscriptionName,
             topicName,
-            runtime.Value.TotalMessageCount,
-            runtime.Value.ActiveMessageCount,
-            runtime.Value.DeadLetterMessageCount,
-            runtime.Value.AccessedAt,
+            runtime.TotalMessageCount,
+            runtime.ActiveMessageCount,
+            runtime.DeadLetterMessageCount,
+            runtime.AccessedAt,
             sub.RequiresSession,
             sub.LockDuration,
             sub.MaxDeliveryCount,
@@ -166,10 +173,10 @@ public class ConnectionStringOperations : ServiceBusOperationsBase, IConnectionS
             sub.EnableBatchedOperations,
             sub.DeadLetteringOnMessageExpiration,
             sub.Status.ToString(),
-            runtime.Value.CreatedAt,
-            runtime.Value.UpdatedAt,
-            runtime.Value.TransferMessageCount,
-            runtime.Value.TransferDeadLetterMessageCount
+            runtime.CreatedAt,
+            runtime.UpdatedAt,
+            runtime.TransferMessageCount,
+            runtime.TransferDeadLetterMessageCount
         )).ToList();
     }
 
@@ -226,6 +233,11 @@ public class ConnectionStringOperations : ServiceBusOperationsBase, IConnectionS
         if (options.EnableBatchedOperations.HasValue)
         {
             queue.EnableBatchedOperations = options.EnableBatchedOperations.Value;
+        }
+
+        if (options.MaxDeliveryCount.HasValue)
+        {
+            queue.MaxDeliveryCount = options.MaxDeliveryCount.Value;
         }
 
         await AdminClient.UpdateQueueAsync(queue, ct);
@@ -394,7 +406,15 @@ public class ConnectionStringOperations : ServiceBusOperationsBase, IConnectionS
         props.AccessedAt,
         queue.RequiresSession,
         queue.DefaultMessageTimeToLive,
-        queue.LockDuration
+        queue.LockDuration,
+        queue.MaxDeliveryCount,
+        queue.DeadLetteringOnMessageExpiration,
+        queue.RequiresDuplicateDetection ? queue.DuplicateDetectionHistoryTimeWindow : null,
+        queue.MaxSizeInMegabytes,
+        queue.EnablePartitioning,
+        queue.EnableBatchedOperations,
+        queue.ForwardTo,
+        queue.ForwardDeadLetteredMessagesTo
     );
 
     private static TopicInfo MapToTopicInfo(TopicProperties topic, TopicRuntimeProperties props) => new(
@@ -403,7 +423,13 @@ public class ConnectionStringOperations : ServiceBusOperationsBase, IConnectionS
         props.SubscriptionCount,
         props.AccessedAt,
         topic.DefaultMessageTimeToLive
-    );
+    )
+    {
+        DuplicateDetectionHistoryTimeWindow = topic.RequiresDuplicateDetection ? topic.DuplicateDetectionHistoryTimeWindow : null,
+        MaxSizeInMegabytes = topic.MaxSizeInMegabytes,
+        EnablePartitioning = topic.EnablePartitioning,
+        EnableBatchedOperations = topic.EnableBatchedOperations
+    };
 
     private string? ExtractNamespaceFromConnectionString()
     {

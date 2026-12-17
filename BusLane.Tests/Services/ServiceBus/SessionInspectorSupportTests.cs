@@ -51,16 +51,38 @@ public class SessionInspectorSupportTests
         items.Should().BeEmpty();
     }
 
-    private sealed class DrainedSessionServiceBusClient : ServiceBusClient
+    [Fact]
+    public async Task GetSessionInspectorItemsAsync_CountsDeadLettersPerSessionWithoutSessionReceiver()
     {
+        var client = new DrainedSessionServiceBusClient(
+        [
+            ServiceBusModelFactory.ServiceBusReceivedMessage(sequenceNumber: 1, sessionId: "session-b"),
+            ServiceBusModelFactory.ServiceBusReceivedMessage(sequenceNumber: 2, sessionId: "session-b"),
+            ServiceBusModelFactory.ServiceBusReceivedMessage(sequenceNumber: 3, sessionId: "session-c")
+        ]);
+
+        var items = await ServiceBusOperations.GetSessionInspectorItemsAsync(client, "orders", null, CancellationToken.None);
+
+        items.Should().HaveCount(2);
+        items.Single(item => item.SessionId == "session-b").DeadLetterMessageCount.Should().Be(2);
+    }
+
+    private sealed class DrainedSessionServiceBusClient(
+        IReadOnlyList<ServiceBusReceivedMessage>? deadLetters = null) : ServiceBusClient
+    {
+        public override ServiceBusReceiver CreateReceiver(string queueName, ServiceBusReceiverOptions options)
+        {
+            options.SubQueue.Should().Be(SubQueue.DeadLetter);
+            return new FakeDeadLetterReceiver(deadLetters ?? []);
+        }
+
         public override Task<ServiceBusSessionReceiver> AcceptNextSessionAsync(
             string queueName,
             ServiceBusSessionReceiverOptions options,
             CancellationToken cancellationToken = default)
         {
-            return queueName.EndsWith("/$DeadLetterQueue", StringComparison.Ordinal)
-                ? Task.FromException<ServiceBusSessionReceiver>(new OperationCanceledException())
-                : Task.FromResult<ServiceBusSessionReceiver>(new FakeSessionReceiver("session-a"));
+            queueName.Should().NotEndWith("/$DeadLetterQueue");
+            return Task.FromResult<ServiceBusSessionReceiver>(new FakeSessionReceiver("session-a"));
         }
 
         public override Task<ServiceBusSessionReceiver> AcceptSessionAsync(
@@ -71,6 +93,18 @@ public class SessionInspectorSupportTests
         {
             return Task.FromException<ServiceBusSessionReceiver>(new OperationCanceledException());
         }
+    }
+
+    private sealed class FakeDeadLetterReceiver(IReadOnlyList<ServiceBusReceivedMessage> messages) : ServiceBusReceiver
+    {
+        public override Task<IReadOnlyList<ServiceBusReceivedMessage>> PeekMessagesAsync(
+            int maxMessages,
+            long? fromSequenceNumber = null,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ServiceBusReceivedMessage>>(
+                messages.Where(m => m.SequenceNumber >= (fromSequenceNumber ?? 0)).Take(maxMessages).ToList());
+
+        public override ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class FakeSessionReceiver(string sessionId) : ServiceBusSessionReceiver

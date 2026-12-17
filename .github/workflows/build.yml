@@ -31,6 +31,5 @@ jobs:
 
     - name: Test
       run: dotnet test --no-build --configuration Release --verbosity normal
-      continue-on-error: true
 
 

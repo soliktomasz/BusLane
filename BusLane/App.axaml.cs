@@ -155,6 +155,7 @@ public partial class App : Application
             (_, _) => ShowLogViewer(viewModel),
             (_, _) => ShowTerminal(viewModel),
             (_, _) => viewModel.ShowIntroductionSplashCommand.Execute(null),
+            (_, _) => viewModel.ShowWhatsNewCommand.Execute(null),
             async (sender, _) => await RunCheckForUpdatesMenuActionAsync(
                 sender as NativeMenuItem,
                 CheckForUpdatesFromMenuAsync),
@@ -167,6 +168,7 @@ public partial class App : Application
         EventHandler onShowLogViewerClick,
         EventHandler onShowTerminalClick,
         EventHandler onShowIntroductionClick,
+        EventHandler onWhatsNewClick,
         EventHandler onCheckForUpdatesClick,
         EventHandler onAboutClick)
     {
@@ -190,12 +192,16 @@ public partial class App : Application
         var showIntroductionItem = new NativeMenuItem("Show Introduction");
         showIntroductionItem.Click += onShowIntroductionClick;
 
+        var whatsNewItem = new NativeMenuItem("What's New");
+        whatsNewItem.Click += onWhatsNewClick;
+
         var checkForUpdatesItem = new NativeMenuItem("Check for Updates...");
         checkForUpdatesItem.Click += onCheckForUpdatesClick;
 
         var helpMenu = new NativeMenu();
         helpMenu.Add(aboutItem);
         helpMenu.Add(showIntroductionItem);
+        helpMenu.Add(whatsNewItem);
         helpMenu.Add(checkForUpdatesItem);
 
         var rootMenu = new NativeMenu();
@@ -289,6 +295,14 @@ public partial class App : Application
         if (MainWindow?.DataContext is MainWindowViewModel viewModel)
         {
             viewModel.ShowIntroductionSplashCommand.Execute(null);
+        }
+    }
+
+    private void WhatsNewMenuItem_OnClick(object? sender, EventArgs args)
+    {
+        if (MainWindow?.DataContext is MainWindowViewModel viewModel)
+        {
+            viewModel.ShowWhatsNewCommand.Execute(null);
         }
     }
 

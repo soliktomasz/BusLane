@@ -302,6 +302,13 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    private void ViewReleaseNotes()
+    {
+        _onClose();
+        _mainViewModel?.ShowWhatsNewCommand.Execute(null);
+    }
+
+    [RelayCommand]
     private void OpenUpdateReleases()
     {
         var psi = new ProcessStartInfo
@@ -345,7 +352,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         {
             IsExportingDiagnosticBundle = true;
             DiagnosticBundleStatus = "Creating diagnostic bundle...";
-            var bundlePath = await _diagnosticBundleService.ExportAsync(includeMessageBodies: false);
+            var bundlePath = await _diagnosticBundleService.ExportAsync();
             DiagnosticBundleStatus = $"Diagnostic bundle saved to {bundlePath}";
         }
         catch (Exception ex)

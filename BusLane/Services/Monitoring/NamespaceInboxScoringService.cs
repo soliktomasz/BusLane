@@ -8,22 +8,11 @@ using BusLane.Models.Dashboard;
 /// </summary>
 public class NamespaceInboxScoringService : INamespaceInboxScoringService
 {
-    private static readonly TimeSpan DefaultComparisonWindow = TimeSpan.FromMinutes(15);
-
-    private readonly IMetricsHistoryStore _metricsHistoryStore;
-
-    public NamespaceInboxScoringService(IMetricsHistoryStore metricsHistoryStore)
-    {
-        _metricsHistoryStore = metricsHistoryStore;
-    }
-
     public IReadOnlyList<NamespaceInboxItem> Rank(
         IEnumerable<QueueInfo> queues,
         IEnumerable<SubscriptionInfo> subscriptions,
-        IEnumerable<AlertEvent> activeAlerts,
-        TimeSpan? comparisonWindow = null)
+        IEnumerable<AlertEvent> activeAlerts)
     {
-        var window = comparisonWindow ?? DefaultComparisonWindow;
         var unacknowledgedAlerts = activeAlerts
             .Where(alert => !alert.IsAcknowledged)
             .GroupBy(alert => alert.EntityName, StringComparer.OrdinalIgnoreCase)
@@ -33,12 +22,12 @@ public class NamespaceInboxScoringService : INamespaceInboxScoringService
 
         foreach (var queue in queues)
         {
-            items.Add(CreateQueueItem(queue, unacknowledgedAlerts, window));
+            items.Add(CreateQueueItem(queue, unacknowledgedAlerts));
         }
 
         foreach (var subscription in subscriptions)
         {
-            items.Add(CreateSubscriptionItem(subscription, unacknowledgedAlerts, window));
+            items.Add(CreateSubscriptionItem(subscription, unacknowledgedAlerts));
         }
 
         return items
@@ -49,27 +38,12 @@ public class NamespaceInboxScoringService : INamespaceInboxScoringService
 
     private NamespaceInboxItem CreateQueueItem(
         QueueInfo queue,
-        IReadOnlyDictionary<string, int> unacknowledgedAlerts,
-        TimeSpan window)
+        IReadOnlyDictionary<string, int> unacknowledgedAlerts)
     {
         var reasons = new List<string>();
-        var deadLetterGrowth = GetPositiveDelta(queue.Name, "DeadLetterCount", window);
-        var activeGrowth = GetPositiveDelta(queue.Name, "ActiveMessageCount", window);
         var activeAlertCount = unacknowledgedAlerts.GetValueOrDefault(queue.Name, 0);
 
         double score = queue.DeadLetterCount * 3;
-
-        if (deadLetterGrowth > 0)
-        {
-            score += deadLetterGrowth * 4;
-            reasons.Add($"Dead-letter count up by {deadLetterGrowth:0.#}");
-        }
-
-        if (activeGrowth > 0)
-        {
-            score += activeGrowth * 1.5;
-            reasons.Add($"Backlog up by {activeGrowth:0.#}");
-        }
 
         if (queue.ScheduledCount > 0)
         {
@@ -103,28 +77,13 @@ public class NamespaceInboxScoringService : INamespaceInboxScoringService
 
     private NamespaceInboxItem CreateSubscriptionItem(
         SubscriptionInfo subscription,
-        IReadOnlyDictionary<string, int> unacknowledgedAlerts,
-        TimeSpan window)
+        IReadOnlyDictionary<string, int> unacknowledgedAlerts)
     {
         var entityName = $"{subscription.TopicName}/{subscription.Name}";
         var reasons = new List<string>();
-        var deadLetterGrowth = GetPositiveDelta(entityName, "DeadLetterCount", window);
-        var activeGrowth = GetPositiveDelta(entityName, "ActiveMessageCount", window);
         var activeAlertCount = unacknowledgedAlerts.GetValueOrDefault(entityName, 0);
 
         double score = subscription.DeadLetterCount * 3;
-
-        if (deadLetterGrowth > 0)
-        {
-            score += deadLetterGrowth * 4;
-            reasons.Add($"Dead-letter count up by {deadLetterGrowth:0.#}");
-        }
-
-        if (activeGrowth > 0)
-        {
-            score += activeGrowth * 1.5;
-            reasons.Add($"Backlog up by {activeGrowth:0.#}");
-        }
 
         if (activeAlertCount > 0)
         {
@@ -148,11 +107,5 @@ public class NamespaceInboxScoringService : INamespaceInboxScoringService
             activeAlertCount,
             score,
             reasons);
-    }
-
-    private double GetPositiveDelta(string entityName, string metricName, TimeSpan window)
-    {
-        var comparison = _metricsHistoryStore.CompareWindows(entityName, metricName, window);
-        return Math.Max(0, comparison.Delta);
     }
 }

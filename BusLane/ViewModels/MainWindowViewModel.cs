@@ -38,7 +38,6 @@ public enum ConnectionMode
 /// </summary>
 public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisposable
 {
-    private static readonly TimeSpan NamespaceNavigationLoadWaitTimeout = TimeSpan.FromSeconds(1);
     private bool _disposed;
 
     // Services (injected)
@@ -52,6 +51,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
     private readonly IConnectionBackupService _connectionBackupService;
     private readonly IKeyboardShortcutService _keyboardShortcutService;
     private readonly IUpdateService _updateService;
+    private readonly IWhatsNewService _whatsNewService;
+    private readonly bool _ownsWhatsNewService;
     private readonly IDiagnosticBundleService _diagnosticBundleService;
     private readonly IAppLockService _appLockService;
     private readonly IBiometricAuthService _biometricAuthService;
@@ -77,6 +78,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
     public TerminalHostViewModel Terminal { get; }
     public NamespaceSelectionViewModel NamespaceSelection { get; }
     public UpdateNotificationViewModel UpdateNotification { get; }
+    public WhatsNewViewModel WhatsNew { get; }
     public CommandPaletteViewModel CommandPalette { get; } = new();
     public IRelayCommand ShowIntroductionSplashCommand { get; }
 
@@ -464,7 +466,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         IMessageReplayService? messageReplayService = null,
         ICorrelationRefreshDelay? correlationRefreshDelay = null,
         ICorrelationMessageComparisonService? correlationComparisonService = null,
-        IScheduledMessageManagementService? scheduledMessageManagementService = null)
+        IScheduledMessageManagementService? scheduledMessageManagementService = null,
+        IWhatsNewService? whatsNewService = null)
     {
         _auth = auth;
         _azureResources = azureResources;
@@ -478,6 +481,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         ShowIntroductionSplashCommand = new RelayCommand(() => ShowIntroductionSplash = true);
         _keyboardShortcutService = keyboardShortcutService;
         _updateService = updateService;
+        _ownsWhatsNewService = whatsNewService == null;
+        _whatsNewService = whatsNewService ?? new WhatsNewService();
         _diagnosticBundleService = diagnosticBundleService;
         _appLockService = appLockService;
         _biometricAuthService = biometricAuthService;
@@ -545,7 +550,6 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
             () => ActiveTab?.Operations ?? _operations,
             () => CurrentNavigation.Queues,
             () => CurrentNavigation.Topics,
-            () => CurrentNavigation.TopicSubscriptions,
             () => CurrentNavigation.SelectedQueue,
             () => CurrentNavigation.SelectedSubscription,
             msg => StatusMessage = msg,
@@ -602,6 +606,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         AppLock = new AppLockViewModel(_appLockService, biometricAuthService, CompleteStartupAfterUnlockAsync);
 
         UpdateNotification = new UpdateNotificationViewModel(updateService);
+        WhatsNew = new WhatsNewViewModel(_whatsNewService, MarkCurrentVersionAsSeen);
 
         // Wire up property change handlers for cross-component dependencies
         Navigation.PropertyChanged += (_, e) =>
@@ -733,6 +738,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
     private async Task PollAlertsAsync()
     {
         var operations = ActiveTab?.Operations;
+        var namespaceEndpoint = GetScheduledMessageConnectionContext()?.NamespaceEndpoint;
         if (_disposed || operations == null || !_alertService.Rules.Any(rule => rule.IsEnabled))
         {
             return;
@@ -752,7 +758,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
                 subscriptions.AddRange(await operations.GetSubscriptionsAsync(topic.Name));
             }
 
-            await _alertService.EvaluateAlertsAsync(queues, subscriptions);
+            await _alertService.EvaluateAlertsAsync(queues, subscriptions, namespaceEndpoint);
         }
         finally
         {
@@ -820,8 +826,61 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
     private void DismissIntroductionSplash()
     {
         _preferencesService.HasSeenIntroduction = true;
+        var currentVersion = WhatsNewService.NormalizeVersion(_versionService.InformationalVersion);
+        if (!string.IsNullOrEmpty(currentVersion) && currentVersion != "0.0.0")
+        {
+            _preferencesService.LastSeenVersion = currentVersion;
+        }
         _preferencesService.Save();
         ShowIntroductionSplash = false;
+    }
+
+    [RelayCommand]
+    private Task ShowWhatsNewAsync()
+    {
+        return WhatsNew.ShowAsync(_versionService.InformationalVersion);
+    }
+
+    [RelayCommand]
+    private void CloseWhatsNew()
+    {
+        WhatsNew.CloseCommand.Execute(null);
+    }
+
+    private void MarkCurrentVersionAsSeen()
+    {
+        var currentVersion = WhatsNewService.NormalizeVersion(_versionService.InformationalVersion);
+        if (string.IsNullOrEmpty(currentVersion) || currentVersion == "0.0.0")
+        {
+            return;
+        }
+
+        if (string.Equals(_preferencesService.LastSeenVersion, currentVersion, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _preferencesService.LastSeenVersion = currentVersion;
+        _preferencesService.Save();
+    }
+
+    private void CheckAndShowWhatsNewAfterUpdate()
+    {
+        if (ShowIntroductionSplash)
+        {
+            return;
+        }
+
+        if (!_whatsNewService.ShouldShowAfterUpdate(
+                _versionService.InformationalVersion,
+                _preferencesService.LastSeenVersion,
+                _preferencesService.HasSeenIntroduction))
+        {
+            return;
+        }
+
+        MarkCurrentVersionAsSeen();
+        FireAndForget(ShowWhatsNewAsync(), nameof(ShowWhatsNewAsync));
     }
 
     #region Initialization & Subscriptions
@@ -882,6 +941,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
             await Connection.InitializeAsync();
             await Tabs.RestoreTabSessionAsync();
             ScheduleStartupUpdateCheck();
+            CheckAndShowWhatsNewAfterUpdate();
             _startupInitialized = true;
         }
         finally
@@ -986,7 +1046,10 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         {
             try
             {
-                await _alertService.EvaluateAlertsAsync(ActiveTab.Navigation.Queues, ActiveTab.Navigation.TopicSubscriptions);
+                await _alertService.EvaluateAlertsAsync(
+                    ActiveTab.Navigation.Queues,
+                    ActiveTab.Navigation.TopicSubscriptions,
+                    GetScheduledMessageConnectionContext()?.NamespaceEndpoint);
             }
             catch (Exception ex)
             {
@@ -1022,13 +1085,17 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         var operations = ActiveTab?.Operations ?? _operations;
         if (operations == null) return;
 
-        CurrentNavigation.SelectedTopic = topic;
-        CurrentNavigation.SelectedQueue = null;
-        CurrentNavigation.SelectedSubscription = null;
-        CurrentNavigation.SelectedEntity = topic;
+        // The user may switch tabs while the subscriptions load
+        var navigation = CurrentNavigation;
+        var namespaceEndpoint = GetScheduledMessageConnectionContext()?.NamespaceEndpoint;
+
+        navigation.SelectedTopic = topic;
+        navigation.SelectedQueue = null;
+        navigation.SelectedSubscription = null;
+        navigation.SelectedEntity = topic;
         CurrentMessageOps.Clear();
         CurrentSessionInspector.Clear();
-        CurrentNavigation.TopicSubscriptions.Clear();
+        navigation.TopicSubscriptions.Clear();
 
         IsLoading = true;
         StatusMessage = $"Loading subscriptions for {topic.Name}...";
@@ -1036,11 +1103,20 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         try
         {
             var subs = await operations.GetSubscriptionsAsync(topic.Name);
-            foreach (var sub in subs)
-                CurrentNavigation.TopicSubscriptions.Add(sub);
+            if (navigation.SelectedTopic is { } current && current != topic)
+            {
+                return;
+            }
 
-            StatusMessage = $"{CurrentNavigation.TopicSubscriptions.Count} subscription(s)";
-            await _alertService.EvaluateAlertsAsync(CurrentNavigation.Queues, CurrentNavigation.TopicSubscriptions);
+            foreach (var sub in subs)
+                navigation.TopicSubscriptions.Add(sub);
+
+            StatusMessage = $"{navigation.TopicSubscriptions.Count} subscription(s)";
+            // Only the subscriptions are fresh here; old queue counts could repeat an alert
+            await _alertService.EvaluateAlertsAsync(
+                [],
+                navigation.TopicSubscriptions,
+                namespaceEndpoint);
         }
         catch (Exception ex)
         {
@@ -1274,6 +1350,14 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
             navigation.TopicSubscriptions.Clear();
             foreach (var sub in subs)
                 navigation.TopicSubscriptions.Add(sub);
+        }
+
+        if (navigation.SelectedSubscription is { } selected &&
+            string.Equals(selected.TopicName, topic.Name, StringComparison.OrdinalIgnoreCase) &&
+            subs.FirstOrDefault(sub => string.Equals(sub.Name, selected.Name, StringComparison.OrdinalIgnoreCase)) is { } refreshed)
+        {
+            navigation.SelectedSubscription = refreshed;
+            navigation.SelectedEntity = refreshed;
         }
     }
 
@@ -1540,23 +1624,6 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         }
         else
         {
-            var waitDeadline = DateTimeOffset.UtcNow + NamespaceNavigationLoadWaitTimeout;
-            while (tab.MessageOps.IsLoadingMessages && DateTimeOffset.UtcNow < waitDeadline)
-            {
-                await Task.Delay(10, ct);
-            }
-
-            if (!IsCurrentNamespaceNavigation(tab, generation))
-            {
-                return false;
-            }
-
-            if (tab.MessageOps.IsLoadingMessages)
-            {
-                tab.StatusMessage = "Timed out waiting for the current message load to finish.";
-                return false;
-            }
-
             await tab.MessageOps.LoadMessagesAsync(ct);
         }
 
@@ -1694,12 +1761,12 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
 
         try
         {
-            var properties = msg.Properties.ToDictionary(p => p.Key, p => p.Value);
-
-            await operations.SendMessageAsync(
-                entityName, msg.Body, properties,
-                msg.ContentType, msg.CorrelationId, null, msg.SessionId, msg.Subject,
-                msg.To, msg.ReplyTo, msg.ReplyToSessionId, msg.PartitionKey, msg.TimeToLive, null);
+            var result = await operations.ResendMessagesDetailedAsync(entityName, [msg]);
+            if (result.SucceededCount == 0)
+            {
+                StatusMessage = $"Error resending message: {result.ClassifiedFailures.FirstOrDefault()?.Reason ?? result.FinalSummary}";
+                return;
+            }
 
             StatusMessage = "Message resent successfully";
             await CurrentMessageOps.LoadMessagesAsync();
@@ -1723,6 +1790,12 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
 
         var entityName = CurrentNavigation.CurrentEntityName;
         if (entityName == null) return;
+
+        if (!msg.IsBodyIntact)
+        {
+            StatusMessage = "This message has a body that is not plain text, so it cannot be edited. Use Resend to send it unchanged.";
+            return;
+        }
 
         SendMessageViewModel = new SendMessageViewModel(
             operations,
@@ -2208,6 +2281,13 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
             OpenSettingsAsync);
 
         yield return new CommandPaletteItem(
+            "Show What's New",
+            "View release highlights and changes for this version",
+            "General",
+            "Sparkles",
+            ShowWhatsNewAsync);
+
+        yield return new CommandPaletteItem(
             "Show Keyboard Shortcuts",
             "View available keyboard shortcuts",
             "General",
@@ -2450,9 +2530,6 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
 
     [RelayCommand]
     private async Task StartLiveStreamForSelectedEntity() => await FeaturePanels.StartLiveStreamForSelectedEntity();
-
-    [RelayCommand]
-    private async Task EvaluateAlerts() => await FeaturePanels.EvaluateAlerts();
 
     #endregion
 
@@ -2897,6 +2974,11 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
 
         // Dispose update notification to unsubscribe from events
         UpdateNotification?.Dispose();
+        WhatsNew?.Dispose();
+        if (_ownsWhatsNewService && _whatsNewService is IDisposable whatsNewDisposable)
+        {
+            whatsNewDisposable.Dispose();
+        }
 
         // Dispose operations if they implement IDisposable (sync path only)
         if (_operations is IDisposable disposable)
@@ -2924,6 +3006,11 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
 
         // Dispose update notification to unsubscribe from events
         UpdateNotification?.Dispose();
+        WhatsNew?.Dispose();
+        if (_ownsWhatsNewService && _whatsNewService is IDisposable whatsNewDisposable)
+        {
+            whatsNewDisposable.Dispose();
+        }
 
         // Properly await async disposal of operations
         if (_operations is IAsyncDisposable asyncDisposable)

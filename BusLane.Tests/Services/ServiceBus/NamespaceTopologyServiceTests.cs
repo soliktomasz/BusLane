@@ -1,5 +1,7 @@
 namespace BusLane.Tests.Services.ServiceBus;
 
+using Azure.Messaging.ServiceBus;
+using Azure.Messaging.ServiceBus.Administration;
 using BusLane.Models;
 using BusLane.Services.ServiceBus;
 using FluentAssertions;
@@ -57,7 +59,7 @@ public class NamespaceTopologyServiceTests
         var normalizedJson = json.ToLowerInvariant();
         normalizedJson.Should().NotContain("connectionstring");
         normalizedJson.Should().NotContain("sharedaccesskey");
-        normalizedJson.Should().NotContain("messages");
+        normalizedJson.Should().NotContain("\"messages\"");
     }
 
     [Fact]
@@ -468,6 +470,55 @@ public class NamespaceTopologyServiceTests
     }
 
     [Fact]
+    public async Task ExportThenImport_KeepsQueueSettingsAndCorrelationPropertyTypes()
+    {
+        // Arrange - the source filter matches the number 5, which the text "5" would never match
+        var filter = new CorrelationRuleFilter();
+        filter.ApplicationProperties["priority"] = 5;
+        var rule = ServiceBusOperations.MapToSubscriptionRuleInfo(
+            ServiceBusModelFactory.RuleProperties("priority", filter, null));
+        var source = Substitute.For<IServiceBusOperations>();
+        source.GetQueuesAsync(Arg.Any<CancellationToken>()).Returns([
+            new QueueInfo("orders", 0, 0, 0, 0, 0, null, false, TimeSpan.FromDays(7), TimeSpan.FromSeconds(30),
+                MaxDeliveryCount: 3,
+                DeadLetteringOnMessageExpiration: true,
+                DuplicateDetectionHistoryTimeWindow: TimeSpan.FromMinutes(20),
+                MaxSizeInMegabytes: 2048,
+                EnablePartitioning: false,
+                ForwardTo: "archive")
+        ]);
+        source.GetTopicsAsync(Arg.Any<CancellationToken>()).Returns([new TopicInfo("events", 0, 1, null, TimeSpan.FromDays(14))]);
+        source.GetSubscriptionsAsync("events", Arg.Any<CancellationToken>()).Returns([
+            new SubscriptionInfo("processor", "events", 0, 0, 0, null, false)
+        ]);
+        source.GetSubscriptionRulesAsync("events", "processor", Arg.Any<CancellationToken>()).Returns([rule]);
+        var target = Substitute.For<IServiceBusOperations>();
+        QueueCreationOptions? createdQueue = null;
+        SubscriptionRuleCreationOptions? createdRule = null;
+        await target.CreateQueueAsync(Arg.Do<QueueCreationOptions>(options => createdQueue = options), Arg.Any<CancellationToken>());
+        await target.CreateSubscriptionRuleAsync("events", "processor",
+            Arg.Do<SubscriptionRuleCreationOptions>(options => createdRule = options), Arg.Any<CancellationToken>());
+        var sut = new NamespaceTopologyService();
+
+        // Act
+        var json = NamespaceTopologySerializer.Serialize(await sut.ExportAsync(source));
+        var document = NamespaceTopologySerializer.Deserialize(json);
+        var plan = await sut.BuildImportPlanAsync(target, document);
+        await sut.ApplyImportPlanAsync(target, document, plan);
+
+        // Assert
+        var queue = ServiceBusOperations.BuildCreateQueueOptions(createdQueue!);
+        queue.MaxDeliveryCount.Should().Be(3);
+        queue.DeadLetteringOnMessageExpiration.Should().BeTrue();
+        queue.RequiresDuplicateDetection.Should().BeTrue();
+        queue.DuplicateDetectionHistoryTimeWindow.Should().Be(TimeSpan.FromMinutes(20));
+        queue.MaxSizeInMegabytes.Should().Be(2048);
+        plan.Actions.Single(a => a.EntityPath == "orders").Description.Should().Contain("auto-forwarding is not copied");
+        ServiceBusOperations.BuildCreateRuleOptions(createdRule!).Filter.Should().BeOfType<CorrelationRuleFilter>()
+            .Which.ApplicationProperties["priority"].Should().Be(5);
+    }
+
+    [Fact]
     public async Task ApplyImportPlanAsync_WithUnknownActionType_Throws()
     {
         // Arrange
@@ -485,6 +536,41 @@ public class NamespaceTopologyServiceTests
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*Unsupported topology import action*");
+    }
+
+    [Fact]
+    public async Task BuildImportPlanAsync_WhenOnlyBatchingDiffers_PlansUpdates()
+    {
+        var operations = Substitute.For<IServiceBusOperations>();
+        operations.GetQueuesAsync(Arg.Any<CancellationToken>()).Returns([
+            new QueueInfo("orders", 0, 0, 0, 0, 0, null, false, TimeSpan.FromDays(14), TimeSpan.FromMinutes(1), EnableBatchedOperations: false)
+        ]);
+        operations.GetTopicsAsync(Arg.Any<CancellationToken>()).Returns([
+            new TopicInfo("events", 0, 0, null, TimeSpan.FromDays(14)) { EnableBatchedOperations = false }
+        ]);
+        var document = new NamespaceTopologyDocument(1, DateTimeOffset.UtcNow,
+            [new QueueTopology("orders", false, TimeSpan.FromDays(14), TimeSpan.FromMinutes(1), null, true)],
+            [new TopicTopology("events", TimeSpan.FromDays(14), true, [])]);
+
+        var plan = await new NamespaceTopologyService().BuildImportPlanAsync(operations, document);
+
+        plan.Actions.Select(action => action.ActionType).Should()
+            .Equal(TopologyImportActionType.UpdateQueue, TopologyImportActionType.UpdateTopic);
+    }
+
+    [Fact]
+    public async Task BuildImportPlanAsync_WithPartitionedEntities_SaysThatTheSizeIsNotCopied()
+    {
+        var operations = Substitute.For<IServiceBusOperations>();
+        operations.GetQueuesAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<QueueInfo>());
+        operations.GetTopicsAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<TopicInfo>());
+        var document = new NamespaceTopologyDocument(1, DateTimeOffset.UtcNow,
+            [new QueueTopology("orders", false, TimeSpan.FromDays(14), TimeSpan.FromMinutes(1), null, true, EnablePartitioning: true)],
+            [new TopicTopology("events", TimeSpan.FromDays(14), true, [], EnablePartitioning: true)]);
+
+        var plan = await new NamespaceTopologyService().BuildImportPlanAsync(operations, document);
+
+        plan.Actions.Should().HaveCount(2).And.OnlyContain(action => action.Description.Contains("maximum size is not copied"));
     }
 
     private static NamespaceTopologyDocument CreateTopologyDocument() =>

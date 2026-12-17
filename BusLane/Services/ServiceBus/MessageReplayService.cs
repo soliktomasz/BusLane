@@ -87,6 +87,11 @@ public sealed class MessageReplayService : IMessageReplayService
             errors.Add("Message body is required");
         }
 
+        if (!request.Source.IsBodyIntact && string.Equals(request.Body, request.Source.Body, StringComparison.Ordinal))
+        {
+            errors.Add("The original body is shortened or not plain text, so replaying it would change the message. Open the message in its entity and use Resend");
+        }
+
         if (request.RateLimitPerSecond <= 0)
         {
             errors.Add("Rate limit must be greater than zero");

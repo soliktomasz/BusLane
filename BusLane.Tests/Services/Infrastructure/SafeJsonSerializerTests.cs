@@ -12,12 +12,6 @@ public class SafeJsonSerializerTests
         public int Value { get; set; }
     }
 
-    private struct TestStruct
-    {
-        public int Number { get; set; }
-        public string Text { get; set; }
-    }
-
     public class DeserializeTests
     {
         [Fact]
@@ -127,48 +121,6 @@ public class SafeJsonSerializerTests
             // Assert
             result.Should().NotBeNull();
             result!.Name.Should().Be("test");
-        }
-    }
-
-    public class DeserializeValueTests
-    {
-        [Fact]
-        public void DeserializeValue_WithValidJson_ReturnsDeserializedValue()
-        {
-            // Arrange
-            var json = "{\"number\":123,\"text\":\"hello\"}";
-
-            // Act
-            var result = SafeJsonSerializer.DeserializeValue<TestStruct>(json);
-
-            // Assert
-            result.Should().NotBeNull();
-            result!.Value.Number.Should().Be(123);
-            result.Value.Text.Should().Be("hello");
-        }
-
-        [Fact]
-        public void DeserializeValue_WithNullJson_ReturnsNull()
-        {
-            // Act
-            var result = SafeJsonSerializer.DeserializeValue<int>(null!);
-
-            // Assert
-            result.Should().BeNull();
-        }
-
-        [Fact]
-        public void DeserializeValue_WithDocumentExceeding10MB_ThrowsArgumentException()
-        {
-            // Arrange
-            var largeJson = new string('a', 11 * 1024 * 1024);
-
-            // Act
-            var act = () => SafeJsonSerializer.DeserializeValue<TestStruct>(largeJson);
-
-            // Assert
-            act.Should().Throw<ArgumentException>()
-                .WithMessage("*exceeds the maximum allowed size*");
         }
     }
 

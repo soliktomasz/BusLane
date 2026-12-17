@@ -33,6 +33,35 @@ public class SendMessageViewModelTests
         saved.Tags.Should().Equal("smoke", "billing");
     }
 
+    [Theory]
+    [InlineData("tomorow 9am", null)]
+    [InlineData(null, "half an hour")]
+    [InlineData(null, "-5")]
+    public async Task SendCommand_WithUnreadableTime_ShowsErrorAndSendsNothing(string? scheduledText, string? ttlText)
+    {
+        var sut = CreateSut();
+        sut.Body = "payload";
+        sut.ScheduledEnqueueTimeText = scheduledText;
+        sut.TimeToLiveText = ttlText;
+
+        await sut.SendCommand.ExecuteAsync(null);
+
+        sut.ErrorMessage.Should().NotBeNullOrWhiteSpace();
+        _operations.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SendCommand_WithPlainNumberTimeToLive_UsesSeconds()
+    {
+        var sut = CreateSut();
+        sut.Body = "payload";
+        sut.TimeToLiveText = "1800";
+
+        await sut.SendCommand.ExecuteAsync(null);
+
+        _operations.ReceivedCalls().Single().GetArguments()[12].Should().Be(TimeSpan.FromMinutes(30));
+    }
+
     [Fact]
     public void FilteredSavedMessages_WithSearchQuery_MatchesNameCategoryTagsAndPayload()
     {
@@ -315,6 +344,23 @@ public class SendMessageViewModelTests
         template.Body.Should().Be("{{OrderId}}-updated");
         template.TokenValues.Should().Contain("OrderId", "ORD-2");
         template.Category.Should().Be("Orders");
+    }
+
+    [Fact]
+    public void UpdateActiveTemplate_WithInvalidTimeToLive_KeepsTheTemplate()
+    {
+        var sut = CreateSut();
+        var template = new SavedMessage { Name = "Create Order", Body = "old", TimeToLive = TimeSpan.FromMinutes(5) };
+        sut.SavedMessages.Add(template);
+        sut.LoadMessageCommand.Execute(template);
+        sut.Body = "new";
+        sut.TimeToLiveText = "-00:05:00";
+
+        sut.UpdateActiveTemplateCommand.Execute(null);
+
+        template.Body.Should().Be("old");
+        template.TimeToLive.Should().Be(TimeSpan.FromMinutes(5));
+        sut.ErrorMessage.Should().Contain("Time to live");
     }
 
     private SendMessageViewModel CreateSut(IScheduledMessageStore? scheduledMessageStore = null)

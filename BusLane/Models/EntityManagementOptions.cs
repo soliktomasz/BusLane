@@ -21,7 +21,9 @@ public record QueueCreationOptions(
     TimeSpan? DuplicateDetectionHistoryTimeWindow = null,
     long? MaxSizeInMegabytes = null,
     bool? EnablePartitioning = null,
-    bool? EnableBatchedOperations = null);
+    bool? EnableBatchedOperations = null,
+    int? MaxDeliveryCount = null,
+    bool? DeadLetteringOnMessageExpiration = null);
 
 /// <summary>
 /// Options used when creating a Service Bus topic.
@@ -41,7 +43,8 @@ public record QueueUpdateOptions(
     TimeSpan? LockDuration = null,
     TimeSpan? DefaultMessageTimeToLive = null,
     bool? DeadLetteringOnMessageExpiration = null,
-    bool? EnableBatchedOperations = null);
+    bool? EnableBatchedOperations = null,
+    int? MaxDeliveryCount = null);
 
 /// <summary>
 /// Optional topic properties to update.
@@ -72,7 +75,8 @@ public record SubscriptionRuleInfo(
     string DisplayExpression,
     string? SqlExpression = null,
     string? ActionExpression = null,
-    IReadOnlyDictionary<string, string>? CorrelationProperties = null);
+    IReadOnlyDictionary<string, string>? CorrelationProperties = null,
+    IReadOnlyDictionary<string, ScheduledMessagePropertyValue>? TypedCorrelationProperties = null);
 
 /// <summary>
 /// Options for creating a Service Bus subscription rule.
@@ -82,4 +86,5 @@ public record SubscriptionRuleCreationOptions(
     string? SqlExpression = null,
     SubscriptionRuleFilterType FilterType = SubscriptionRuleFilterType.Sql,
     string? ActionExpression = null,
-    IReadOnlyDictionary<string, string>? CorrelationProperties = null);
+    IReadOnlyDictionary<string, string>? CorrelationProperties = null,
+    IReadOnlyDictionary<string, ScheduledMessagePropertyValue>? TypedCorrelationProperties = null);

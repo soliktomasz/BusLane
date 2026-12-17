@@ -8,6 +8,16 @@ using NSubstitute;
 public class MessageReplayServiceTests
 {
     [Fact]
+    public void Preview_WhenSourceBodyIsNotIntact_IsInvalidUntilBodyIsReplaced()
+    {
+        var sut = CreateSut();
+        var request = sut.CreateRequest(CreateSource() with { IsBodyIntact = false }, CreateDestination());
+
+        sut.Preview(request).IsValid.Should().BeFalse();
+        sut.Preview(request with { Body = "new body" }).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task ReplayAsync_WithValidationFailure_AuditsFailure()
     {
         // Arrange

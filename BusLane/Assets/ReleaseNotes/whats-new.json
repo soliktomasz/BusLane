@@ -1,0 +1,45 @@
+{
+  "releases": [
+    {
+      "version": "1.0.1",
+      "title": "What's New in BusLane",
+      "summary": "Live entity counter refreshes and dependency updates.",
+      "publishedAt": "2026-12-17T00:00:00Z",
+      "highlights": [
+        {
+          "title": "Refreshed queue & subscription counters",
+          "description": "Active and dead-letter message counts now update automatically on both manual and scheduled refreshes.",
+          "icon": "RefreshCw"
+        },
+        {
+          "title": "Updated runtime dependencies",
+          "description": "Upgraded NuGet packages for improved stability, security, and platform compatibility.",
+          "icon": "ShieldCheck"
+        }
+      ]
+    },
+    {
+      "version": "1.0.0",
+      "title": "Welcome to BusLane 1.0",
+      "summary": "First stable release with a unified Service Bus workspace, diagnostics, and automatic updates.",
+      "publishedAt": "2026-12-01T00:00:00Z",
+      "highlights": [
+        {
+          "title": "Focused desktop workspace",
+          "description": "Browse queues, topics, and subscriptions alongside a live message table and syntax-highlighted inspector.",
+          "icon": "LayoutDashboard"
+        },
+        {
+          "title": "Namespace overview & triage",
+          "description": "Track dead letters, scheduled messages, and entity health trends from one overview.",
+          "icon": "Radio"
+        },
+        {
+          "title": "Built-in terminal & diagnostics",
+          "description": "Run local workflows in the docked or undocked terminal and export diagnostic bundles when troubleshooting.",
+          "icon": "Terminal"
+        }
+      ]
+    }
+  ]
+}

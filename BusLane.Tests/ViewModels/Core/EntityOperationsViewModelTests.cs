@@ -736,33 +736,6 @@ public class EntityOperationsViewModelTests
     }
 
     [Fact]
-    public async Task DeleteSubscriptionRequestCommand_RequestsConfirmationBeforeDeleting()
-    {
-        // Arrange
-        var operations = Substitute.For<IServiceBusOperations>();
-        operations.GetSubscriptionsAsync("orders-topic", Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IEnumerable<SubscriptionInfo>>([]));
-        var navigation = new NavigationState();
-        navigation.Topics.Add(new TopicInfo("orders-topic", 1024, 1, null, TimeSpan.FromDays(14)));
-        var confirmation = new ConfirmationDialogViewModel();
-        var _sut = CreateSut(operations, navigation, confirmation);
-        var subscription = new SubscriptionInfo("processor", "orders-topic", 0, 0, 0, null, false);
-
-        // Act
-        _sut.DeleteSubscriptionRequestCommand.Execute(subscription);
-
-        // Assert
-        confirmation.ShowConfirmDialog.Should().BeTrue();
-        await operations.DidNotReceive().DeleteSubscriptionAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
-
-        // Act
-        await confirmation.ExecuteConfirmDialogAsync();
-
-        // Assert
-        await operations.Received(1).DeleteSubscriptionAsync("orders-topic", "processor", Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public void OpenQueueInAzurePortalCommand_WithNamespaceResourceId_OpensQueuePortalUrl()
     {
         // Arrange
@@ -834,6 +807,24 @@ public class EntityOperationsViewModelTests
         // Assert
         openedUrls.Should().Equal("https://portal.azure.com/#view/HubsExtension/BrowseResource/resourceType/Microsoft.ServiceBus%2Fnamespaces");
         statusMessages.Should().Equal("Opened Azure Portal. Select the namespace manually because this workspace has no Azure resource id.");
+    }
+
+    [Fact]
+    public async Task PurgeQueueActiveCommand_ShowsTheResultOfThePurge()
+    {
+        var operations = Substitute.For<IServiceBusOperations>();
+        operations.PurgeMessagesDetailedAsync("orders", null, false, requiresSession: true, ct: Arg.Any<CancellationToken>())
+            .Returns(new BulkOperationExecutionResult(
+                BulkOperationType.Purge, 3, 3, [], "Purged 3 message(s)", CompletionStatus: BulkOperationCompletionStatus.PartialFailure));
+        var confirmation = new ConfirmationDialogViewModel();
+        string? status = null;
+        var sut = CreateSut(operations, new NavigationState(), confirmation, message => status = message);
+
+        sut.PurgeQueueActiveCommand.Execute(
+            new QueueInfo("orders", 3, 3, 0, 0, 1024, null, true, TimeSpan.FromDays(14), TimeSpan.FromMinutes(1)));
+        await confirmation.ExecuteConfirmDialogAsync();
+
+        status.Should().Be("Purged 3 message(s). Partial failure.");
     }
 
     private static EntityOperationsViewModel CreateSut(

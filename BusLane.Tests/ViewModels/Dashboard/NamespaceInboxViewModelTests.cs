@@ -257,8 +257,7 @@ public class NamespaceInboxViewModelTests
         public IReadOnlyList<NamespaceInboxItem> Rank(
             IEnumerable<QueueInfo> queues,
             IEnumerable<SubscriptionInfo> subscriptions,
-            IEnumerable<AlertEvent> activeAlerts,
-            TimeSpan? comparisonWindow = null)
+            IEnumerable<AlertEvent> activeAlerts)
         {
             return Items;
         }

@@ -105,6 +105,65 @@ public class ScheduledMessageManagementServiceTests
     }
 
     [Fact]
+    public async Task RescheduleAsync_WhenCancelAndIndexBothFail_StillCancelsReplacement()
+    {
+        var (sut, operations, store) = CreateSut();
+        store.LoadPayloadAsync(Arg.Any<ScheduledMessageIndexEntry>(), Arg.Any<CancellationToken>())
+            .Returns(new ScheduledMessagePayload(
+                "body", null, null, null, null, null, null, null, null, null, null,
+                new Dictionary<string, ScheduledMessagePropertyValue>()));
+        store.UpdateAsync(default!, default).ReturnsForAnyArgs(Task.FromException(new IOException("disk full")));
+        operations.ScheduleMessageAsync(default!, default!, default, default).ReturnsForAnyArgs(99L);
+        operations.CancelScheduledMessageAsync("orders", 42, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("cancel failed")));
+
+        var result = await sut.RescheduleAsync(new ScheduledMessageActionRequest(
+            CreateEntry(), true, true, DateTimeOffset.UtcNow.AddHours(2)));
+
+        result.IsSuccess.Should().BeFalse();
+        result.Message.Should().Contain("cancel failed");
+        await operations.Received(1).CancelScheduledMessageAsync("orders", 99, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_WhenScheduleTimesOut_SaysTheReplacementMayExist()
+    {
+        var (sut, operations, store) = CreateSut();
+        store.LoadPayloadAsync(Arg.Any<ScheduledMessageIndexEntry>(), Arg.Any<CancellationToken>())
+            .Returns(new ScheduledMessagePayload(
+                "body", null, null, null, null, null, null, null, null, null, null,
+                new Dictionary<string, ScheduledMessagePropertyValue>()));
+        operations.ScheduleMessageAsync(default!, default!, default, default)
+            .ReturnsForAnyArgs(Task.FromException<long>(new Azure.Messaging.ServiceBus.ServiceBusException(
+                "timed out", Azure.Messaging.ServiceBus.ServiceBusFailureReason.ServiceTimeout)));
+
+        var result = await sut.RescheduleAsync(new ScheduledMessageActionRequest(
+            CreateEntry(), true, true, DateTimeOffset.UtcNow.AddHours(2)));
+
+        result.IsSuccess.Should().BeFalse();
+        result.Message.Should().Contain("may already be scheduled");
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_WhenReplacementCannotBeIndexed_NamesItsSequenceNumber()
+    {
+        var (sut, operations, store) = CreateSut();
+        store.LoadPayloadAsync(Arg.Any<ScheduledMessageIndexEntry>(), Arg.Any<CancellationToken>())
+            .Returns(new ScheduledMessagePayload(
+                "body", null, null, null, null, null, null, null, null, null, null,
+                new Dictionary<string, ScheduledMessagePropertyValue>()));
+        store.AddAsync(default!, default(ScheduledMessagePayload), default)
+            .ReturnsForAnyArgs(Task.FromException(new IOException("no key")));
+        operations.ScheduleMessageAsync(default!, default!, default, default).ReturnsForAnyArgs(99L);
+
+        var result = await sut.RescheduleAsync(new ScheduledMessageActionRequest(
+            CreateEntry(), true, true, DateTimeOffset.UtcNow.AddHours(2)));
+
+        result.IsPartialFailure.Should().BeTrue();
+        result.Message.Should().Contain("99");
+    }
+
+    [Fact]
     public async Task RescheduleAsync_Success_SchedulesThenCancelsAndLinksReplacement()
     {
         var (sut, operations, store) = CreateSut();
@@ -126,6 +185,28 @@ public class ScheduledMessageManagementServiceTests
         await store.Received(1).AddAsync(
             Arg.Is<ScheduledMessageIndexEntry>(entry => entry.SequenceNumber == 99),
             Arg.Any<ScheduledMessagePayload>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_WithMessageId_UsesNewIdSoDuplicateDetectionKeepsTheReplacement()
+    {
+        var (sut, operations, store) = CreateSut();
+        store.LoadPayloadAsync(Arg.Any<ScheduledMessageIndexEntry>(), Arg.Any<CancellationToken>())
+            .Returns(new ScheduledMessagePayload(
+                "body", null, null, "original-id", null, null, null, null, null, null, null,
+                new Dictionary<string, ScheduledMessagePropertyValue>()));
+        string? sentId = null;
+        operations.ScheduleMessageAsync(default!, default!, default, default)
+            .ReturnsForAnyArgs(call => { sentId = call.ArgAt<string?>(6); return 99L; });
+
+        await sut.RescheduleAsync(new ScheduledMessageActionRequest(
+            CreateEntry(), true, true, DateTimeOffset.UtcNow.AddHours(2)));
+
+        sentId.Should().NotBeNullOrWhiteSpace().And.NotBe("original-id");
+        await store.Received(1).AddAsync(
+            Arg.Is<ScheduledMessageIndexEntry>(entry => entry.MessageId == sentId),
+            Arg.Is<ScheduledMessagePayload>(payload => payload.MessageId == sentId),
             Arg.Any<CancellationToken>());
     }
 

@@ -230,7 +230,7 @@ public partial class MainWindow : Window
         }
 
         // Don't process other shortcuts if a dialog is open
-        if (vm.ShowIntroductionSplash || vm.CommandPalette.IsOpen || vm.ShowKeyboardShortcuts || vm.ShowSettings || vm.ShowSendMessagePopup || vm.Confirmation.ShowConfirmDialog)
+        if (vm.ShowIntroductionSplash || vm.WhatsNew.IsOpen || vm.CommandPalette.IsOpen || vm.ShowKeyboardShortcuts || vm.ShowSettings || vm.ShowSendMessagePopup || vm.Confirmation.ShowConfirmDialog)
             return;
 
         // Dispatch via action map
@@ -246,6 +246,11 @@ public partial class MainWindow : Window
 
     private static bool HandleEscape(MainWindowViewModel vm)
     {
+        if (vm.WhatsNew.IsOpen)
+        {
+            vm.CloseWhatsNewCommand.Execute(null);
+            return true;
+        }
         if (vm.ShowKeyboardShortcuts)
         {
             vm.CloseKeyboardShortcutsCommand.Execute(null);

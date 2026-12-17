@@ -462,6 +462,10 @@
         <controls:LogViewerPanel Grid.Column="0" Grid.ColumnSpan="2"
                                  DataContext="{Binding LogViewer}"/>
 
+        <!-- Post-update What's New dialog -->
+        <dialogs:WhatsNewDialog Grid.Column="0" Grid.ColumnSpan="2"
+                                DataContext="{Binding WhatsNew}"/>
+
         <!-- First-run introduction splash -->
         <Border Grid.Column="0" Grid.ColumnSpan="2"
                 Classes="modal-overlay"

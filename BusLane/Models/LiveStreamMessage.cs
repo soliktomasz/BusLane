@@ -14,6 +14,8 @@ public record LiveStreamMessage(
     IDictionary<string, object> Properties
 )
 {
+    public bool IsBodyIntact { get; init; } = true;
+
     private const int MaxPreviewLength = 200;
 
     public string BodyPreview => string.IsNullOrEmpty(Body)

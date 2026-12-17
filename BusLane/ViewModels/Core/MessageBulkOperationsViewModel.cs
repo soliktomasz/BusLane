@@ -103,7 +103,8 @@ public partial class MessageBulkOperationsViewModel : ViewModelBase
                 entityName,
                 subscription,
                 _getNavigation().ShowDeadLetter,
-                progress: CreateProgressReporter());
+                progress: CreateProgressReporter(),
+                requiresSession: _getNavigation().CurrentEntityRequiresSession);
             _setStatus(result.FinalSummary);
             _logSink.Log(new LogEntry(
                 DateTime.UtcNow,
@@ -252,15 +253,13 @@ public partial class MessageBulkOperationsViewModel : ViewModelBase
             var identifiers = selectedMessages
                 .Select(m => new MessageIdentifier(m.SequenceNumber, m.MessageId, m.SessionId))
                 .ToList();
-            var requiresSession = _getNavigation().CurrentEntityRequiresSession ||
-                                  identifiers.Any(identifier => !string.IsNullOrWhiteSpace(identifier.SessionId));
             var result = await operations.DeleteMessagesDetailedAsync(
                 entityName,
                 subscription,
                 identifiers,
                 _getNavigation().ShowDeadLetter,
                 progress: CreateProgressReporter(),
-                requiresSession: requiresSession);
+                requiresSession: _getNavigation().CurrentEntityRequiresSession);
 
             _setStatus(result.FinalSummary);
             _logSink.Log(new LogEntry(
@@ -336,9 +335,7 @@ public partial class MessageBulkOperationsViewModel : ViewModelBase
                 entityName,
                 subscription,
                 messagesToResubmit,
-                progress: CreateProgressReporter(),
-                requiresSession: _getNavigation().CurrentEntityRequiresSession ||
-                                 messagesToResubmit.Any(message => !string.IsNullOrWhiteSpace(message.SessionId)));
+                progress: CreateProgressReporter());
 
             _setStatus(result.FinalSummary);
             _logSink.Log(new LogEntry(
@@ -416,7 +413,7 @@ public partial class MessageBulkOperationsViewModel : ViewModelBase
         string verb)
     {
         var nav = _getNavigation();
-        var requiresSession = nav.CurrentEntityRequiresSession || selectedMessages.Any(m => !string.IsNullOrWhiteSpace(m.SessionId));
+        var requiresSession = nav.CurrentEntityRequiresSession;
         var sessionIds = selectedMessages
             .Select(m => m.SessionId)
             .Where(id => !string.IsNullOrWhiteSpace(id))
@@ -433,6 +430,11 @@ public partial class MessageBulkOperationsViewModel : ViewModelBase
         if (nav.ShowDeadLetter && operationType == BulkOperationType.Delete)
         {
             warnings.Add("Deleting from the dead-letter queue is irreversible.");
+        }
+
+        if (!nav.ShowDeadLetter && operationType == BulkOperationType.Delete)
+        {
+            warnings.Add("Service Bus can only delete by receiving, so messages in front of the selected ones (up to about 1000) are locked briefly and their delivery count goes up by one. Messages already at the maximum delivery count move to the dead-letter queue.");
         }
 
         if (nav.CurrentSubscriptionName != null &&

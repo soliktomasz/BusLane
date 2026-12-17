@@ -219,29 +219,57 @@ public class EncryptionServiceTests : IDisposable
     }
 
     [Fact]
-    public void Decrypt_WithWrongLegacyEntropy_DoesNotPersistUnusableKey()
+    public void Decrypt_WithWrongLegacyEntropy_ReturnsNullAndStoresNoKey()
     {
-        // Arrange
-        var testDirectory = Directory.CreateTempSubdirectory("BusLane-EncryptionServiceTests-");
-        var keyPath = Path.Combine(testDirectory.FullName, "encryption.key");
+        // Act
+        var decrypted = _sut.Decrypt(LegacyCipherText);
 
-        try
+        // Assert
+        decrypted.Should().BeNull();
+        _testDirectory.GetFiles().Should().BeEmpty();
+    }
+
+    // Written by the release that derived its key from machine and user names
+    private const string LegacyCipherText =
+        "ENC:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8eSCCKn0OI7xBrxuwrvp0U";
+
+    [Fact]
+    public void Decrypt_WithTextFromOlderRelease_StillWorks()
+    {
+        var keyPath = Path.Combine(_testDirectory.FullName, "legacy.key");
+
+        new EncryptionService(keyPath, "fixture-legacy-entropy").Decrypt(LegacyCipherText).Should().Be("legacy secret");
+    }
+
+    [Fact]
+    public void Encrypt_OnNewInstall_CannotBeDecryptedByKnowingTheMachineAndUserNames()
+    {
+        var encrypted = _sut.Encrypt("secret");
+        var attacker = new EncryptionService(Path.Combine(_testDirectory.FullName, "attacker.key"), "test-legacy-entropy");
+
+        attacker.Encrypt("creates the attacker's own key");
+        attacker.Decrypt(encrypted).Should().BeNull();
+    }
+
+    [Fact]
+    public void Encrypt_WhenSeveralInstancesStartTogether_AllUseTheSameSavedKey()
+    {
+        for (var round = 0; round < 20; round++)
         {
-            var previousRelease = new EncryptionService(keyPath, "legacy-entropy-before-update");
-            var encrypted = previousRelease.Encrypt("secret");
-            File.Delete(keyPath);
-            var updatedRelease = new EncryptionService(keyPath, "legacy-entropy-after-update");
+            var keyPath = Path.Combine(_testDirectory.FullName, $"shared-{round}.key");
+            using var start = new Barrier(8);
+            var encrypted = new string[8];
+            var threads = Enumerable.Range(0, 8).Select(i => new Thread(() =>
+            {
+                var instance = new EncryptionService(keyPath, "test-legacy-entropy");
+                start.SignalAndWait();
+                encrypted[i] = instance.Encrypt("secret");
+            })).ToList();
+            threads.ForEach(thread => thread.Start());
+            threads.ForEach(thread => thread.Join());
 
-            // Act
-            var decrypted = updatedRelease.Decrypt(encrypted);
-
-            // Assert
-            decrypted.Should().BeNull();
-            File.Exists(keyPath).Should().BeFalse();
-        }
-        finally
-        {
-            testDirectory.Delete(recursive: true);
+            var restarted = new EncryptionService(keyPath, "test-legacy-entropy");
+            encrypted.Select(restarted.Decrypt).Should().OnlyContain(text => text == "secret");
         }
     }
 }

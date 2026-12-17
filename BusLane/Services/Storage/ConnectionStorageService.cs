@@ -1,5 +1,6 @@
 namespace BusLane.Services.Storage;
 
+using Azure.Messaging.ServiceBus;
 using System.Text.Json;
 using BusLane.Models;
 using BusLane.Services.Infrastructure;
@@ -117,6 +118,7 @@ public class ConnectionStorageService : IConnectionStorageService
 
         List<SavedConnection>? loadedConnections = null;
         List<StoredConnection> undecryptableConnections = [];
+        string? jsonToReencrypt = null;
 
         if (!File.Exists(_storagePath))
         {
@@ -132,12 +134,26 @@ public class ConnectionStorageService : IConnectionStorageService
             {
                 var storedConnections = DeserializeList<StoredConnection>(json, JsonOptions);
 
+                if (storedConnections.Any(stored => _encryptionService.IsLegacyEncrypted(stored.EncryptedConnectionString)))
+                {
+                    jsonToReencrypt = json;
+                }
+
                 loadedConnections = storedConnections
                     .Select(stored =>
                     {
                         // Decrypt the connection string
                         // The decryption handles both encrypted and legacy unencrypted strings
                         var connectionString = _encryptionService.Decrypt(stored.EncryptedConnectionString);
+
+                        // The old encryption cannot detect a wrong key, so wrong text may come back.
+                        // Keep the original then, instead of encrypting that text with the new key.
+                        if (connectionString != null &&
+                            _encryptionService.IsLegacyEncrypted(stored.EncryptedConnectionString) &&
+                            !IsConnectionString(connectionString))
+                        {
+                            connectionString = null;
+                        }
 
                         // If decryption returns null, the encrypted data is corrupted or
                         // was encrypted with a different key (e.g., from a different machine)
@@ -192,6 +208,35 @@ public class ConnectionStorageService : IConnectionStorageService
         _connections = loadedConnections ?? [];
         _undecryptableConnections = undecryptableConnections;
         _loaded = true;
+
+        if (jsonToReencrypt != null && _connections.Count > 0)
+        {
+            try
+            {
+                // Another BusLane process may have saved meanwhile; its file wins
+                if (await File.ReadAllTextAsync(_storagePath) == jsonToReencrypt)
+                {
+                    PersistConnections();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Failed to encrypt saved connections with the new key; will try again on next start");
+            }
+        }
+    }
+
+    private static bool IsConnectionString(string text)
+    {
+        try
+        {
+            ServiceBusConnectionStringProperties.Parse(text);
+            return true;
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException)
+        {
+            return false;
+        }
     }
 
     private void PersistConnections()
