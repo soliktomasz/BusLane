@@ -850,8 +850,9 @@ public partial class EntityOperationsViewModel : ViewModelBase
 
         try
         {
-            await operations.PurgeMessagesAsync(entityName, subscriptionName, deadLetter, requiresSession);
-            _setStatusMessage("Messages purged");
+            var result = await operations.PurgeMessagesDetailedAsync(
+                entityName, subscriptionName, deadLetter, requiresSession: requiresSession);
+            _setStatusMessage(result.FinalSummary);
         }
         catch (Exception ex)
         {

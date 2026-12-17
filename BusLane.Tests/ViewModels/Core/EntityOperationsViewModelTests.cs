@@ -809,6 +809,24 @@ public class EntityOperationsViewModelTests
         statusMessages.Should().Equal("Opened Azure Portal. Select the namespace manually because this workspace has no Azure resource id.");
     }
 
+    [Fact]
+    public async Task PurgeQueueActiveCommand_ShowsTheResultOfThePurge()
+    {
+        var operations = Substitute.For<IServiceBusOperations>();
+        operations.PurgeMessagesDetailedAsync("orders", null, false, requiresSession: true, ct: Arg.Any<CancellationToken>())
+            .Returns(new BulkOperationExecutionResult(
+                BulkOperationType.Purge, 3, 3, [], "Purged 3 message(s)", CompletionStatus: BulkOperationCompletionStatus.PartialFailure));
+        var confirmation = new ConfirmationDialogViewModel();
+        string? status = null;
+        var sut = CreateSut(operations, new NavigationState(), confirmation, message => status = message);
+
+        sut.PurgeQueueActiveCommand.Execute(
+            new QueueInfo("orders", 3, 3, 0, 0, 1024, null, true, TimeSpan.FromDays(14), TimeSpan.FromMinutes(1)));
+        await confirmation.ExecuteConfirmDialogAsync();
+
+        status.Should().Be("Purged 3 message(s). Partial failure.");
+    }
+
     private static EntityOperationsViewModel CreateSut(
         IServiceBusOperations operations,
         NavigationState navigation,

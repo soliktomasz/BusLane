@@ -648,6 +648,17 @@ public class AlertServiceTests
 
     #endregion
 
+    [Fact]
+    public async Task EvaluateAlertsAsync_WhenQueueAndSubscriptionShareAName_AlertsOnce()
+    {
+        _sut.AddRule(CreateTestRule(threshold: 10));
+        QueueInfo[] queues = [CreateQueueInfo("events/processor", deadLetterCount: 50)];
+        SubscriptionInfo[] subscriptions = [CreateSubscriptionInfo("events", "processor")];
+
+        (await _sut.EvaluateAlertsAsync(queues, subscriptions)).Should().ContainSingle();
+        (await _sut.EvaluateAlertsAsync(queues, subscriptions)).Should().BeEmpty();
+    }
+
     #region Helper Methods
 
     private static AlertRule CreateTestRule(

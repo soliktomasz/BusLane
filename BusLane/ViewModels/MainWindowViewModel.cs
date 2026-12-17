@@ -1024,13 +1024,17 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         var operations = ActiveTab?.Operations ?? _operations;
         if (operations == null) return;
 
-        CurrentNavigation.SelectedTopic = topic;
-        CurrentNavigation.SelectedQueue = null;
-        CurrentNavigation.SelectedSubscription = null;
-        CurrentNavigation.SelectedEntity = topic;
+        // The user may switch tabs while the subscriptions load
+        var navigation = CurrentNavigation;
+        var namespaceEndpoint = GetScheduledMessageConnectionContext()?.NamespaceEndpoint;
+
+        navigation.SelectedTopic = topic;
+        navigation.SelectedQueue = null;
+        navigation.SelectedSubscription = null;
+        navigation.SelectedEntity = topic;
         CurrentMessageOps.Clear();
         CurrentSessionInspector.Clear();
-        CurrentNavigation.TopicSubscriptions.Clear();
+        navigation.TopicSubscriptions.Clear();
 
         IsLoading = true;
         StatusMessage = $"Loading subscriptions for {topic.Name}...";
@@ -1038,15 +1042,20 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         try
         {
             var subs = await operations.GetSubscriptionsAsync(topic.Name);
-            foreach (var sub in subs)
-                CurrentNavigation.TopicSubscriptions.Add(sub);
+            if (navigation.SelectedTopic is { } current && current != topic)
+            {
+                return;
+            }
 
-            StatusMessage = $"{CurrentNavigation.TopicSubscriptions.Count} subscription(s)";
+            foreach (var sub in subs)
+                navigation.TopicSubscriptions.Add(sub);
+
+            StatusMessage = $"{navigation.TopicSubscriptions.Count} subscription(s)";
             // Only the subscriptions are fresh here; old queue counts could repeat an alert
             await _alertService.EvaluateAlertsAsync(
                 [],
-                CurrentNavigation.TopicSubscriptions,
-                GetScheduledMessageConnectionContext()?.NamespaceEndpoint);
+                navigation.TopicSubscriptions,
+                namespaceEndpoint);
         }
         catch (Exception ex)
         {
@@ -1280,6 +1289,14 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
             navigation.TopicSubscriptions.Clear();
             foreach (var sub in subs)
                 navigation.TopicSubscriptions.Add(sub);
+        }
+
+        if (navigation.SelectedSubscription is { } selected &&
+            string.Equals(selected.TopicName, topic.Name, StringComparison.OrdinalIgnoreCase) &&
+            subs.FirstOrDefault(sub => string.Equals(sub.Name, selected.Name, StringComparison.OrdinalIgnoreCase)) is { } refreshed)
+        {
+            navigation.SelectedSubscription = refreshed;
+            navigation.SelectedEntity = refreshed;
         }
     }
 

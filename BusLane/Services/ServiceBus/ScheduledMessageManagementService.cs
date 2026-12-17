@@ -1,5 +1,6 @@
 namespace BusLane.Services.ServiceBus;
 
+using Azure.Messaging.ServiceBus;
 using BusLane.Models;
 using BusLane.Services.Auth;
 using BusLane.Services.Storage;
@@ -146,8 +147,11 @@ public sealed class ScheduledMessageManagementService : IScheduledMessageManagem
                 {
                     // The original schedule is untouched; the index error is secondary.
                 }
+                var outcome = ex is ServiceBusException brokerEx && ServiceBusOperations.MayHaveBeenAccepted(brokerEx)
+                    ? "The replacement may already be scheduled, check the queue before trying again"
+                    : "The replacement could not be scheduled";
                 return new(false,
-                    $"The replacement could not be scheduled; the original schedule is unchanged: {ex.Message}",
+                    $"{outcome}; the original schedule is unchanged: {ex.Message}",
                     withError);
             }
 
@@ -207,7 +211,7 @@ public sealed class ScheduledMessageManagementService : IScheduledMessageManagem
             catch
             {
                 return new(true,
-                    "Replacement scheduled successfully. The local schedule index could not be updated.",
+                    $"Replacement scheduled successfully (sequence {sequence}). The local schedule index could not be updated.",
                     cancelled.Entry,
                     IsPartialFailure: true);
             }
@@ -288,7 +292,14 @@ public sealed class ScheduledMessageManagementService : IScheduledMessageManagem
                 LastBrokerActionAt = _timeProvider.GetUtcNow(),
                 LastError = ex.Message
             };
-            await _store.UpdateAsync(failed, ct);
+            try
+            {
+                await _store.UpdateAsync(failed, ct);
+            }
+            catch (Exception indexEx) when (indexEx is not OperationCanceledException)
+            {
+                // The broker failure matters more, and the caller may still have to undo a replacement.
+            }
             return new(false, $"Cancellation failed: {ex.Message}", failed);
         }
 

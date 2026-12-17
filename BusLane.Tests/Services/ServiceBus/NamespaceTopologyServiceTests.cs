@@ -538,6 +538,41 @@ public class NamespaceTopologyServiceTests
             .WithMessage("*Unsupported topology import action*");
     }
 
+    [Fact]
+    public async Task BuildImportPlanAsync_WhenOnlyBatchingDiffers_PlansUpdates()
+    {
+        var operations = Substitute.For<IServiceBusOperations>();
+        operations.GetQueuesAsync(Arg.Any<CancellationToken>()).Returns([
+            new QueueInfo("orders", 0, 0, 0, 0, 0, null, false, TimeSpan.FromDays(14), TimeSpan.FromMinutes(1), EnableBatchedOperations: false)
+        ]);
+        operations.GetTopicsAsync(Arg.Any<CancellationToken>()).Returns([
+            new TopicInfo("events", 0, 0, null, TimeSpan.FromDays(14)) { EnableBatchedOperations = false }
+        ]);
+        var document = new NamespaceTopologyDocument(1, DateTimeOffset.UtcNow,
+            [new QueueTopology("orders", false, TimeSpan.FromDays(14), TimeSpan.FromMinutes(1), null, true)],
+            [new TopicTopology("events", TimeSpan.FromDays(14), true, [])]);
+
+        var plan = await new NamespaceTopologyService().BuildImportPlanAsync(operations, document);
+
+        plan.Actions.Select(action => action.ActionType).Should()
+            .Equal(TopologyImportActionType.UpdateQueue, TopologyImportActionType.UpdateTopic);
+    }
+
+    [Fact]
+    public async Task BuildImportPlanAsync_WithPartitionedEntities_SaysThatTheSizeIsNotCopied()
+    {
+        var operations = Substitute.For<IServiceBusOperations>();
+        operations.GetQueuesAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<QueueInfo>());
+        operations.GetTopicsAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<TopicInfo>());
+        var document = new NamespaceTopologyDocument(1, DateTimeOffset.UtcNow,
+            [new QueueTopology("orders", false, TimeSpan.FromDays(14), TimeSpan.FromMinutes(1), null, true, EnablePartitioning: true)],
+            [new TopicTopology("events", TimeSpan.FromDays(14), true, [], EnablePartitioning: true)]);
+
+        var plan = await new NamespaceTopologyService().BuildImportPlanAsync(operations, document);
+
+        plan.Actions.Should().HaveCount(2).And.OnlyContain(action => action.Description.Contains("maximum size is not copied"));
+    }
+
     private static NamespaceTopologyDocument CreateTopologyDocument() =>
         new(
             1,

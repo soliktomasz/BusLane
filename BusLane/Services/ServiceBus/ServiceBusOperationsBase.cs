@@ -152,6 +152,8 @@ public abstract class ServiceBusOperationsBase
         CancellationToken ct = default)
     {
         entityName = NormalizeEntityName(entityName);
+        Log.Information("Purging messages from {EntityName}{Subscription} (DeadLetter: {DeadLetter})",
+            entityName, subscription != null ? $"/{subscription}" : "", deadLetter);
         return await ServiceBusOperations.PurgeMessagesDetailedAsync(GetClient(), entityName, subscription, deadLetter, progress, requiresSession, ct);
     }
 
@@ -249,15 +251,6 @@ public abstract class ServiceBusOperationsBase
 
         await sender.SendMessageAsync(msg, ct);
         Log.Information("Message sent to {EntityName} (MessageId: {MessageId})", entityName, msg.MessageId);
-    }
-
-    public async Task PurgeMessagesAsync(string entityName, string? subscription, bool deadLetter, bool requiresSession = false, CancellationToken ct = default)
-    {
-        entityName = NormalizeEntityName(entityName);
-        Log.Information("Purging messages from {EntityName}{Subscription} (DeadLetter: {DeadLetter})",
-            entityName, subscription != null ? $"/{subscription}" : "", deadLetter);
-        await ServiceBusOperations.PurgeMessagesAsync(GetClient(), entityName, subscription, deadLetter, requiresSession, ct);
-        Log.Information("Purge completed for {EntityName}", entityName);
     }
 
     public async Task<BulkOperationPreview> PreviewPurgeMessagesAsync(

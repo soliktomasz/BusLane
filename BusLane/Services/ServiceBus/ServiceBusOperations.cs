@@ -455,20 +455,70 @@ internal static class ServiceBusOperations
         }
 
         await using var receiver = CreateReceiver(client, entityName, subscription, deadLetter);
-        var messages = await receiver.ReceiveMessagesAsync(
-            count,
-            maxWaitTime: ReceiveTimeout,
-            cancellationToken: ct);
-        if (deadLetter && !string.IsNullOrWhiteSpace(sessionId))
-        {
-            var otherSessions = messages.Where(message => !string.Equals(message.SessionId, sessionId, StringComparison.Ordinal)).ToList();
-            await Task.WhenAll(otherSessions.Select(message => receiver.AbandonMessageAsync(message, cancellationToken: CancellationToken.None)));
-            messages = messages.Except(otherSessions).ToList();
-        }
+        var messages = deadLetter && !string.IsNullOrWhiteSpace(sessionId)
+            ? await ReceiveDeadLettersOfSessionAsync(receiver, sessionId, count, ct)
+            : await receiver.ReceiveMessagesAsync(
+                count,
+                maxWaitTime: ReceiveTimeout,
+                cancellationToken: ct);
 
         return messages
             .Select(message => ToReceivedMessageInfo(message, entityName, subscription, deadLetter, requiresSession, null))
             .ToList();
+    }
+
+    private static async Task<IReadOnlyList<ServiceBusReceivedMessage>> ReceiveDeadLettersOfSessionAsync(
+        ServiceBusReceiver receiver,
+        string sessionId,
+        int count,
+        CancellationToken ct)
+    {
+        var found = new List<ServiceBusReceivedMessage>();
+        // Stay locked until the scan ends, or the broker would hand out the same messages again
+        var others = new List<ServiceBusReceivedMessage>();
+        try
+        {
+            while (found.Count < count && found.Count + others.Count < MaxSelectedMessageScanCount)
+            {
+                var batch = await receiver.ReceiveMessagesAsync(
+                    DeleteBatchSize,
+                    found.Count + others.Count == 0 ? ReceiveTimeout : DeleteReceiveTimeout,
+                    ct);
+                if (batch.Count == 0)
+                {
+                    break;
+                }
+
+                foreach (var message in batch)
+                {
+                    var isWanted = found.Count < count && string.Equals(message.SessionId, sessionId, StringComparison.Ordinal);
+                    (isWanted ? found : others).Add(message);
+                }
+            }
+        }
+        finally
+        {
+            await ReleaseMessagesAsync(receiver, others);
+        }
+
+        return found;
+    }
+
+    private static async Task ReleaseMessagesAsync(ServiceBusReceiver receiver, List<ServiceBusReceivedMessage> messages)
+    {
+        foreach (var message in messages)
+        {
+            try
+            {
+                await receiver.AbandonMessageAsync(message, cancellationToken: CancellationToken.None);
+            }
+            catch (ServiceBusException ex)
+            {
+                Log.Debug(ex, "Failed to release held message {SequenceNumber}", message.SequenceNumber);
+            }
+        }
+
+        messages.Clear();
     }
 
     public static async Task<IReadOnlyList<ReceivedMessageInfo>> ReceiveDeferredMessagesAsync(
@@ -1394,13 +1444,23 @@ internal static class ServiceBusOperations
         var failureExceptions = new Dictionary<MessageIdentifier, ServiceBusException>();
         // Sent to the main queue but still in the DLQ; retrying would send a duplicate.
         var sentButNotCompleted = new HashSet<long>();
+        var failedSends = new HashSet<long>();
 
         await using var sender = client.CreateSender(entityName);
 
         async Task ResubmitAsync(ServiceBusReceiver receiver, ServiceBusReceivedMessage deadLetterMessage, CancellationToken token)
         {
             var newMessage = CreateResubmittedMessage(deadLetterMessage);
-            await sender.SendMessageAsync(newMessage, token);
+            try
+            {
+                await sender.SendMessageAsync(newMessage, token);
+            }
+            catch
+            {
+                failedSends.Add(deadLetterMessage.SequenceNumber);
+                throw;
+            }
+
             try
             {
                 await receiver.CompleteMessageAsync(deadLetterMessage, token);
@@ -1439,7 +1499,7 @@ internal static class ServiceBusOperations
             .Select(identifier => sentButNotCompleted.Contains(identifier.SequenceNumber)
                 ? new BulkOperationFailure(identifier, BulkOperationFailureKind.NonRetryable, "Sent to the queue, but the dead-letter copy could not be removed")
                 : failureExceptions.TryGetValue(identifier, out var ex)
-                    ? CreateFailure(identifier, ex)
+                    ? failedSends.Contains(identifier.SequenceNumber) ? CreateSendFailure(identifier, ex) : CreateFailure(identifier, ex)
                     : new BulkOperationFailure(identifier, BulkOperationFailureKind.Retryable, "Message was not received from the dead-letter queue before the operation finished"))
             .ToList();
 
@@ -1470,23 +1530,6 @@ internal static class ServiceBusOperations
         var heldMessages = new List<ServiceBusReceivedMessage>();
         var consecutiveEmptyBatches = 0;
         var scannedMessages = 0;
-
-        async Task ReleaseHeldMessagesAsync()
-        {
-            foreach (var heldMessage in heldMessages)
-            {
-                try
-                {
-                    await receiver.AbandonMessageAsync(heldMessage, cancellationToken: CancellationToken.None);
-                }
-                catch (ServiceBusException ex)
-                {
-                    Log.Debug(ex, "Failed to release held message {SequenceNumber}", heldMessage.SequenceNumber);
-                }
-            }
-
-            heldMessages.Clear();
-        }
 
         try
         {
@@ -1553,7 +1596,7 @@ internal static class ServiceBusOperations
         }
         finally
         {
-            await ReleaseHeldMessagesAsync();
+            await ReleaseMessagesAsync(receiver, heldMessages);
         }
     }
 
@@ -1586,19 +1629,8 @@ internal static class ServiceBusOperations
     }
 
     /// <summary>
-    /// Purges all messages from an entity.
+    /// Purges the messages that are in an entity when the purge starts.
     /// </summary>
-    public static async Task PurgeMessagesAsync(
-        ServiceBusClient client,
-        string entityName,
-        string? subscription,
-        bool deadLetter,
-        bool requiresSession,
-        CancellationToken ct)
-    {
-        _ = await PurgeMessagesDetailedAsync(client, entityName, subscription, deadLetter, requiresSession: requiresSession, ct: ct);
-    }
-
     public static async Task<BulkOperationExecutionResult> PurgeMessagesDetailedAsync(
         ServiceBusClient client,
         string entityName,
@@ -1624,9 +1656,12 @@ internal static class ServiceBusOperations
                 var existing = msgs.Where(m => m.EnqueuedTime < purgeStart).ToList();
                 var arrivedLater = msgs.Where(m => m.EnqueuedTime >= purgeStart).ToList();
                 reachedNewMessages = arrivedLater.Count > 0;
-                await Task.WhenAll(existing.Select(m => receiver.CompleteMessageAsync(m, ct)));
+                await Task.WhenAll(existing.Select(async message =>
+                {
+                    await receiver.CompleteMessageAsync(message, ct);
+                    Interlocked.Increment(ref deletedCount);
+                }));
                 await Task.WhenAll(arrivedLater.Select(m => receiver.AbandonMessageAsync(m, cancellationToken: CancellationToken.None)));
-                deletedCount += existing.Count;
                 progress?.Report(new BulkOperationProgress(
                     BulkOperationType.Purge,
                     deletedCount,
@@ -1635,19 +1670,25 @@ internal static class ServiceBusOperations
             }
         }
 
-        if (requiresSession && !deadLetter)
+        async Task DrainSessionsAsync()
         {
             // Sessions with nothing left to purge stay locked until the end, so the broker offers the next one.
             var finishedSessions = new Dictionary<string, ServiceBusSessionReceiver>(StringComparer.Ordinal);
+            var offeredAgain = new HashSet<string>(StringComparer.Ordinal);
             try
             {
                 while (!ct.IsCancellationRequested &&
                        await TryAcceptNextSessionAsync(client, entityName, subscription, ct) is { } session)
                 {
-                    if (finishedSessions.ContainsKey(session.SessionId))
+                    if (finishedSessions.Remove(session.SessionId, out var expired))
                     {
-                        await session.DisposeAsync();
-                        break;
+                        // The held lock ran out. Go on, unless the same sessions keep coming back with nothing deleted.
+                        await expired.DisposeAsync();
+                        if (!offeredAgain.Add(session.SessionId))
+                        {
+                            await session.DisposeAsync();
+                            break;
+                        }
                     }
 
                     var deletedBefore = deletedCount;
@@ -1667,6 +1708,7 @@ internal static class ServiceBusOperations
                     }
                     else
                     {
+                        offeredAgain.Clear();
                         await session.DisposeAsync();
                     }
                 }
@@ -1679,22 +1721,69 @@ internal static class ServiceBusOperations
                 }
             }
         }
-        else
+
+        string? problem = null;
+        try
         {
-            await using var receiver = CreateReceiver(client, entityName, subscription, deadLetter);
-            await DrainAsync(receiver, PurgeReceiveTimeout);
+            if (requiresSession && !deadLetter)
+            {
+                await DrainSessionsAsync();
+                if (!ct.IsCancellationRequested &&
+                    await HasMessagesFromBeforeAsync(client, entityName, subscription, purgeStart, ct))
+                {
+                    problem = "Some sessions are in use elsewhere and still have messages";
+                }
+            }
+            else
+            {
+                await using var receiver = CreateReceiver(client, entityName, subscription, deadLetter);
+                await DrainAsync(receiver, PurgeReceiveTimeout);
+            }
+        }
+        catch (Exception ex) when (deletedCount > 0)
+        {
+            // What was deleted is gone, so report it together with the failure
+            Log.Warning(ex, "Purge of {EntityName} stopped after {DeletedCount} message(s)", entityName, deletedCount);
+            problem = $"Stopped early: {ex.Message}";
         }
 
+        var summary = deletedCount == 0 && problem == null
+            ? "No messages found to purge"
+            : $"Purged {deletedCount} message(s)";
+        BulkOperationCompletionStatus? status = ct.IsCancellationRequested
+            ? BulkOperationCompletionStatus.Cancelled
+            : problem != null ? BulkOperationCompletionStatus.PartialFailure : null;
         return new BulkOperationExecutionResult(
             BulkOperationType.Purge,
             deletedCount,
             deletedCount,
             [],
-            deletedCount == 0 ? "No messages found to purge" : $"Purged {deletedCount} message(s)",
-            CompletionStatus: ct.IsCancellationRequested ? BulkOperationCompletionStatus.Cancelled : null);
+            problem == null ? summary : $"{summary}. {problem}",
+            CompletionStatus: status);
     }
 
-    private static bool MayHaveBeenAccepted(ServiceBusException ex) =>
+    /// <summary>Peeks at the oldest messages, which also shows messages in sessions locked by another receiver.</summary>
+    private static async Task<bool> HasMessagesFromBeforeAsync(
+        ServiceBusClient client,
+        string entityName,
+        string? subscription,
+        DateTimeOffset cutoff,
+        CancellationToken ct)
+    {
+        await using var receiver = CreateReceiver(client, entityName, subscription, deadLetter: false);
+        try
+        {
+            var oldest = await receiver.PeekMessagesAsync(PurgeBatchSize, 0, ct);
+            return oldest.Any(message => message.EnqueuedTime < cutoff && message.State == ServiceBusMessageState.Active);
+        }
+        catch (ServiceBusException ex)
+        {
+            Log.Warning(ex, "Could not check {EntityName} for messages left after the purge", entityName);
+            return false;
+        }
+    }
+
+    internal static bool MayHaveBeenAccepted(ServiceBusException ex) =>
         ex.Reason is ServiceBusFailureReason.ServiceTimeout
             or ServiceBusFailureReason.ServiceCommunicationProblem
             or ServiceBusFailureReason.GeneralError;

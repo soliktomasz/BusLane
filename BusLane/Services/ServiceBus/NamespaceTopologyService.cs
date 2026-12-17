@@ -167,7 +167,7 @@ public class NamespaceTopologyService : INamespaceTopologyService
         {
             if (!existingQueues.TryGetValue(queue.Name, out var existingQueue))
             {
-                actions.Add(new TopologyImportAction(TopologyImportActionType.CreateQueue, queue.Name, $"Create queue {queue.Name}{DescribeSkippedForwarding(queue)}"));
+                actions.Add(new TopologyImportAction(TopologyImportActionType.CreateQueue, queue.Name, $"Create queue {queue.Name}{DescribeSkippedForwarding(queue)}{DescribeSkippedSize(queue.EnablePartitioning)}"));
             }
             else if (QueueNeedsUpdate(existingQueue, queue))
             {
@@ -184,9 +184,10 @@ public class NamespaceTopologyService : INamespaceTopologyService
             var topicExists = existingTopics.TryGetValue(topic.Name, out var existingTopic);
             if (!topicExists)
             {
-                actions.Add(new TopologyImportAction(TopologyImportActionType.CreateTopic, topic.Name, $"Create topic {topic.Name}"));
+                actions.Add(new TopologyImportAction(TopologyImportActionType.CreateTopic, topic.Name, $"Create topic {topic.Name}{DescribeSkippedSize(topic.EnablePartitioning)}"));
             }
-            else if (existingTopic!.DefaultMessageTtl != topic.DefaultMessageTimeToLive)
+            else if (existingTopic!.DefaultMessageTtl != topic.DefaultMessageTimeToLive ||
+                     (topic.EnableBatchedOperations.HasValue && existingTopic.EnableBatchedOperations != topic.EnableBatchedOperations))
             {
                 actions.Add(new TopologyImportAction(TopologyImportActionType.UpdateTopic, topic.Name, $"Update topic {topic.Name}"));
             }
@@ -295,7 +296,8 @@ public class NamespaceTopologyService : INamespaceTopologyService
         existing.LockDuration != desired.LockDuration ||
         (desired.MaxDeliveryCount.HasValue && existing.MaxDeliveryCount != desired.MaxDeliveryCount) ||
         (desired.DeadLetteringOnMessageExpiration.HasValue &&
-         existing.DeadLetteringOnMessageExpiration != desired.DeadLetteringOnMessageExpiration);
+         existing.DeadLetteringOnMessageExpiration != desired.DeadLetteringOnMessageExpiration) ||
+        (desired.EnableBatchedOperations.HasValue && existing.EnableBatchedOperations != desired.EnableBatchedOperations);
 
     // shortcut: partitioned entities keep the default size, because Standard reports 16 times the size
     // it accepts on create. Export the real value once the namespace tier is known here.
@@ -306,6 +308,9 @@ public class NamespaceTopologyService : INamespaceTopologyService
         string.IsNullOrWhiteSpace(queue.ForwardTo) && string.IsNullOrWhiteSpace(queue.ForwardDeadLetteredMessagesTo)
             ? string.Empty
             : " (auto-forwarding is not copied, set it up yourself)";
+
+    private static string DescribeSkippedSize(bool? enablePartitioning) =>
+        enablePartitioning == true ? " (partitioned: maximum size is not copied, the default is used)" : string.Empty;
 
     private static bool SubscriptionNeedsUpdate(SubscriptionInfo existing, SubscriptionTopology desired) =>
         existing.LockDuration != desired.LockDuration ||

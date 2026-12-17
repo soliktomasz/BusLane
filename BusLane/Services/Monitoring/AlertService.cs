@@ -284,7 +284,7 @@ public class AlertService : IAlertService
 
     private AlertEvaluationResult BuildEvaluationResult(AlertRule rule, string entityName, string entityType, double currentValue, string? namespaceEndpoint)
     {
-        var alertKey = GetAlertKey(rule, entityName, namespaceEndpoint);
+        var alertKey = GetAlertKey(rule, entityName, entityType, namespaceEndpoint);
         if (currentValue < rule.Threshold)
         {
             _suppressionByKey.TryRemove(alertKey, out _);
@@ -370,10 +370,10 @@ public class AlertService : IAlertService
     }
 
     private static string GetAlertKey(AlertEvent alert) =>
-        GetAlertKey(alert.Rule, alert.EntityName, alert.NamespaceEndpoint);
+        GetAlertKey(alert.Rule, alert.EntityName, alert.EntityType, alert.NamespaceEndpoint);
 
-    private static string GetAlertKey(AlertRule rule, string entityName, string? namespaceEndpoint) =>
-        $"{rule.Id}:{namespaceEndpoint}:{entityName}:{rule.Type}";
+    private static string GetAlertKey(AlertRule rule, string entityName, string entityType, string? namespaceEndpoint) =>
+        $"{rule.Id}:{namespaceEndpoint}:{entityType}:{entityName}:{rule.Type}";
 
     public void AcknowledgeAlert(string alertId)
     {

@@ -21,7 +21,7 @@ BusLane encrypts all saved Azure Service Bus connection strings using industry-s
 
 - **Algorithm**: AES-256-GCM, which also detects changed data
 - **Persistent Per-User Key**: A random 256-bit key is created on first use and stored in `encryption.v2.key` with owner-only permissions, so application updates and hostname changes do not invalidate saved connections
-- **Data From Older Releases**: Older releases used AES-256-CBC with a key derived from the machine and user names. Saved connections are encrypted again with the random key the first time they are loaded. Payloads of messages that were already scheduled keep the old encryption until they are rescheduled or removed
+- **Data From Older Releases**: Older releases used AES-256-CBC with a key derived from the machine and user names. Saved connections are encrypted again with the random key the first time they are loaded. Payloads of messages that were already scheduled keep the old encryption. Rescheduling creates a new entry that uses the random key, but the original entry stays in the local history with the old encryption
 - **Random Nonces**: Each encryption operation uses a unique, randomly generated nonce
 - **Storage Location**: Encrypted connection strings and key are stored under `%APPDATA%/BusLane` (Windows), `~/Library/Application Support/BusLane` (macOS), or `~/.config/BusLane` (Linux)
 

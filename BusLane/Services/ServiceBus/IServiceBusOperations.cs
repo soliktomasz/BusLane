@@ -275,13 +275,6 @@ public interface IServiceBusOperations : IAsyncDisposable
     /// <param name="ct">Cancellation token for the renew operation.</param>
     Task<DateTimeOffset> RenewMessageLockAsync(ReceivedMessageInfo message, CancellationToken ct = default);
 
-    Task PurgeMessagesAsync(
-        string entityName,
-        string? subscription,
-        bool deadLetter,
-        bool requiresSession = false,
-        CancellationToken ct = default);
-
     Task<BulkOperationPreview> PreviewPurgeMessagesAsync(
         string entityName,
         string? subscription,

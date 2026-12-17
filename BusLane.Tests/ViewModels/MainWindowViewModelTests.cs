@@ -1792,6 +1792,71 @@ public class MainWindowViewModelTests
     }
 
     [Fact]
+    public async Task DeleteSubscriptionAsync_WhenDeletingAnotherSubscription_RefreshesTheSelectedOne()
+    {
+        // Arrange
+        var preferences = new TestPreferencesService();
+        var operations = Substitute.For<IConnectionStringOperations>();
+        var operationsFactory = Substitute.For<IServiceBusOperationsFactory>();
+        var selected = new SubscriptionInfo("processor", "orders-topic", 1, 1, 0, null, false);
+        var refreshed = selected with { ActiveMessageCount = 5 };
+        var other = new SubscriptionInfo("audit", "orders-topic", 0, 0, 0, null, false);
+        operationsFactory.CreateFromConnectionString(Arg.Any<string>()).Returns(operations);
+        operations.GetTopicInfoAsync("orders-topic", Arg.Any<CancellationToken>())
+            .Returns(new TopicInfo("orders-topic", 1024, 2, null, TimeSpan.FromDays(14)));
+        operations.GetSubscriptionsAsync("orders-topic", Arg.Any<CancellationToken>()).Returns(
+            Task.FromResult<IEnumerable<SubscriptionInfo>>([selected, other]),
+            Task.FromResult<IEnumerable<SubscriptionInfo>>([refreshed]));
+        using var sut = CreateSut(preferences, operationsFactory: operationsFactory);
+        var tab = CreateConnectedTopicTab("tab-1", preferences, operationsFactory, operations, "orders-topic");
+        sut.ConnectionTabs.Add(tab);
+        sut.ActiveTab = tab;
+        tab.Navigation.SelectedSubscription = selected;
+        tab.Navigation.SelectedEntity = selected;
+
+        // Act
+        sut.DeleteSubscriptionRequestCommand.Execute(other);
+        await sut.Confirmation.ExecuteConfirmDialogAsync();
+
+        // Assert
+        tab.Navigation.SelectedSubscription.Should().BeSameAs(refreshed);
+        tab.Navigation.SelectedEntity.Should().BeSameAs(refreshed);
+    }
+
+    [Fact]
+    public async Task SelectTopic_WhenTabChangesDuringLoad_KeepsResultsAndAlertsInTheFirstTab()
+    {
+        // Arrange
+        var preferences = new TestPreferencesService { AutoRefreshMessages = false };
+        var alertService = Substitute.For<IAlertService>();
+        var operations = Substitute.For<IConnectionStringOperations>();
+        var operationsFactory = Substitute.For<IServiceBusOperationsFactory>();
+        operationsFactory.CreateFromConnectionString(Arg.Any<string>()).Returns(operations);
+        var loaded = new TaskCompletionSource<IEnumerable<SubscriptionInfo>>();
+        operations.GetSubscriptionsAsync("events", Arg.Any<CancellationToken>()).Returns(loaded.Task);
+        using var sut = CreateSut(preferences, operationsFactory: operationsFactory, alertService: alertService);
+        var firstTab = CreateConnectedQueueTab("tab-1", preferences, operationsFactory, "Orders", "orders");
+        var secondTab = CreateTab("tab-2", preferences);
+        sut.ConnectionTabs.Add(firstTab);
+        sut.ConnectionTabs.Add(secondTab);
+        sut.ActiveTab = firstTab;
+
+        // Act
+        var select = sut.SelectTopicCommand.ExecuteAsync(new TopicInfo("events", 0, 1, null, TimeSpan.FromDays(14)));
+        sut.ActiveTab = secondTab;
+        loaded.SetResult([new SubscriptionInfo("audit", "events", 3, 0, 3, null, false)]);
+        await select;
+
+        // Assert
+        firstTab.Navigation.TopicSubscriptions.Should().ContainSingle();
+        secondTab.Navigation.TopicSubscriptions.Should().BeEmpty();
+        await alertService.Received(1).EvaluateAlertsAsync(
+            Arg.Any<IEnumerable<QueueInfo>>(),
+            Arg.Is<IEnumerable<SubscriptionInfo>>(subs => subs.Single().Name == "audit"),
+            "orders.servicebus.windows.net");
+    }
+
+    [Fact]
     public async Task ExportMessageAsync_AfterFileDialogServiceIsSet_UsesDialogService()
     {
         // Arrange

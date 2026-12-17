@@ -247,6 +247,29 @@ public class EncryptionServiceTests : IDisposable
         var encrypted = _sut.Encrypt("secret");
         var attacker = new EncryptionService(Path.Combine(_testDirectory.FullName, "attacker.key"), "test-legacy-entropy");
 
+        attacker.Encrypt("creates the attacker's own key");
         attacker.Decrypt(encrypted).Should().BeNull();
+    }
+
+    [Fact]
+    public void Encrypt_WhenSeveralInstancesStartTogether_AllUseTheSameSavedKey()
+    {
+        for (var round = 0; round < 20; round++)
+        {
+            var keyPath = Path.Combine(_testDirectory.FullName, $"shared-{round}.key");
+            using var start = new Barrier(8);
+            var encrypted = new string[8];
+            var threads = Enumerable.Range(0, 8).Select(i => new Thread(() =>
+            {
+                var instance = new EncryptionService(keyPath, "test-legacy-entropy");
+                start.SignalAndWait();
+                encrypted[i] = instance.Encrypt("secret");
+            })).ToList();
+            threads.ForEach(thread => thread.Start());
+            threads.ForEach(thread => thread.Join());
+
+            var restarted = new EncryptionService(keyPath, "test-legacy-entropy");
+            encrypted.Select(restarted.Decrypt).Should().OnlyContain(text => text == "secret");
+        }
     }
 }

@@ -345,6 +345,7 @@ public partial class MessageOperationsViewModel : ViewModelBase
         }
 
         var target = GetCurrentTarget();
+        var requiresSession = _getRequiresSession();
         var load = BeginLoad(target);
         LockedMessageValidationMessage = null;
         try
@@ -353,22 +354,31 @@ public partial class MessageOperationsViewModel : ViewModelBase
             {
                 // The old lease still holds this session's lock
                 await ReleaseLockedMessagesAsync();
+                if (_activeLoad != load)
+                {
+                    return;
+                }
             }
 
             var messages = await operations.ReceiveMessagesAsync(
                 entityName,
-                _getSubscriptionName(),
+                target.Subscription,
                 _preferencesService.MessagesPerPage,
-                _getShowDeadLetter(),
-                _getRequiresSession(),
-                ScopedSessionId);
+                target.DeadLetter,
+                requiresSession,
+                target.SessionId,
+                load.Token);
             if (_activeLoad != load)
             {
                 await ReleaseLeasesAsync(messages);
                 return;
             }
 
-            await ReplaceLockedMessagesAsync(messages, target);
+            if (!await ReplaceLockedMessagesAsync(messages, target, load))
+            {
+                return;
+            }
+
             _setStatus($"Received {messages.Count} locked message(s)");
         }
         catch (Exception) when (_activeLoad != load)
@@ -408,6 +418,7 @@ public partial class MessageOperationsViewModel : ViewModelBase
         }
 
         var target = GetCurrentTarget();
+        var requiresSession = _getRequiresSession();
         var load = BeginLoad(target);
         LockedMessageValidationMessage = null;
         try
@@ -416,21 +427,30 @@ public partial class MessageOperationsViewModel : ViewModelBase
             {
                 // The old lease still holds this session's lock
                 await ReleaseLockedMessagesAsync();
+                if (_activeLoad != load)
+                {
+                    return;
+                }
             }
 
             var messages = await operations.ReceiveDeferredMessagesAsync(
                 entityName,
-                _getSubscriptionName(),
+                target.Subscription,
                 sequenceNumbers,
-                _getRequiresSession(),
-                ScopedSessionId);
+                requiresSession,
+                target.SessionId,
+                load.Token);
             if (_activeLoad != load)
             {
                 await ReleaseLeasesAsync(messages);
                 return;
             }
 
-            await ReplaceLockedMessagesAsync(messages, target);
+            if (!await ReplaceLockedMessagesAsync(messages, target, load))
+            {
+                return;
+            }
+
             _setStatus($"Received {messages.Count} deferred message(s)");
         }
         catch (Exception) when (_activeLoad != load)
@@ -1005,9 +1025,19 @@ public partial class MessageOperationsViewModel : ViewModelBase
         }
     }
 
-    private async Task ReplaceLockedMessagesAsync(IReadOnlyList<ReceivedMessageInfo> messages, LoadTarget target)
+    /// <summary>Returns false, and releases the new messages, when another entity was selected meanwhile.</summary>
+    private async Task<bool> ReplaceLockedMessagesAsync(
+        IReadOnlyList<ReceivedMessageInfo> messages,
+        LoadTarget target,
+        CancellationTokenSource load)
     {
         await ReleaseLockedMessagesAsync();
+        if (_activeLoad != load)
+        {
+            await ReleaseLeasesAsync(messages);
+            return false;
+        }
+
         _lockedMessagesTarget = target;
         foreach (var message in messages)
         {
@@ -1015,6 +1045,7 @@ public partial class MessageOperationsViewModel : ViewModelBase
         }
 
         SelectedLockedMessage = LockedMessages.FirstOrDefault();
+        return true;
     }
 
     private void RemoveLockedMessage(ReceivedMessageInfo message)

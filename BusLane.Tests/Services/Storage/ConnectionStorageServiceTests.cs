@@ -269,26 +269,64 @@ public class ConnectionStorageServiceTests : IDisposable
         };
     }
 
+    private const string LegacyConnectionString =
+        "Endpoint=sb://legacy.servicebus.windows.net/;SharedAccessKeyName=Test;SharedAccessKey=abc123";
+
+    // Both were written by the older release with the key derived from "fixture-legacy-entropy"
+    private const string LegacyCipherText =
+        "ENC:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh/Co+vAGl9N/Vfm/FYfMvvLgOtg+2MUHDMuIv7fc5A7VRd/wLc1V1LB15rHq041GMMw95gjjZ69xfGr44Xa2eps/r0CDjB+IFokQ6dzqjVONyYaV0vZN0y9zMqyGTwOkW0=";
+    private const string LegacyCipherTextOfOtherText =
+        "ENC:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8eSCCKn0OI7xBrxuwrvp0U";
+
+    private static string StoredJson(string id, string cipherText) =>
+        $$"""[{"id":"{{id}}","name":"Prod","encryptedConnectionString":"{{cipherText}}","type":0}]""";
+
+    private EncryptionService CreateRealEncryption() =>
+        new(Path.Combine(_testDirectory, "encryption.key"), "fixture-legacy-entropy");
+
     [Fact]
     public async Task GetConnectionsAsync_WithTextFromOlderRelease_ReencryptsTheFile()
     {
-        var directory = Directory.CreateTempSubdirectory("BusLane-ConnectionStorageServiceTests-");
-        try
-        {
-            var path = Path.Combine(directory.FullName, "connections.json");
-            File.WriteAllText(path, $$"""[{"id":"1","name":"Prod","encryptedConnectionString":"ENC:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8eSCCKn0OI7xBrxuwrvp0U","type":0}]""");
-            var encryption = new EncryptionService(Path.Combine(directory.FullName, "encryption.key"), "fixture-legacy-entropy");
+        await File.WriteAllTextAsync(_testStoragePath, StoredJson("1", LegacyCipherText));
 
-            (await new ConnectionStorageService(encryption, path).GetConnectionsAsync())
-                .Single().ConnectionString.Should().Be("legacy secret");
+        (await new ConnectionStorageService(CreateRealEncryption(), _testStoragePath).GetConnectionsAsync())
+            .Single().ConnectionString.Should().Be(LegacyConnectionString);
 
-            File.ReadAllText(path).Should().NotContain("ENC:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8eSCCKn0OI7xBrxuwrvp0U");
-            (await new ConnectionStorageService(encryption, path).GetConnectionsAsync())
-                .Single().ConnectionString.Should().Be("legacy secret");
-        }
-        finally
+        using var json = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(_testStoragePath));
+        json.RootElement[0].GetProperty("encryptedConnectionString").GetString().Should().StartWith("ENC:v2:");
+        (await new ConnectionStorageService(CreateRealEncryption(), _testStoragePath).GetConnectionsAsync())
+            .Single().ConnectionString.Should().Be(LegacyConnectionString);
+    }
+
+    [Fact]
+    public async Task GetConnectionsAsync_WhenOldTextDecryptsToSomethingElse_KeepsTheOriginal()
+    {
+        // A wrong old key can pass the padding check and return wrong text
+        await File.WriteAllTextAsync(_testStoragePath, StoredJson("1", LegacyCipherTextOfOtherText));
+        var sut = new ConnectionStorageService(CreateRealEncryption(), _testStoragePath);
+
+        (await sut.GetConnectionsAsync()).Should().BeEmpty();
+        await sut.SaveConnectionAsync(CreateTestConnection());
+
+        (await File.ReadAllTextAsync(_testStoragePath)).Should().Contain(LegacyCipherTextOfOtherText);
+    }
+
+    [Fact]
+    public async Task GetConnectionsAsync_WhenFileChangesDuringReencryption_KeepsTheNewerFile()
+    {
+        // Arrange - another process saves while this one is decrypting
+        await File.WriteAllTextAsync(_testStoragePath, StoredJson("1", "ENC:old"));
+        _encryptionService.IsLegacyEncrypted("ENC:old").Returns(true);
+        _encryptionService.Decrypt("ENC:old").Returns(_ =>
         {
-            directory.Delete(recursive: true);
-        }
+            File.WriteAllText(_testStoragePath, StoredJson("2", "ENC:newer"));
+            return LegacyConnectionString;
+        });
+
+        // Act
+        await _sut.GetConnectionsAsync();
+
+        // Assert
+        (await File.ReadAllTextAsync(_testStoragePath)).Should().Contain("ENC:newer");
     }
 }

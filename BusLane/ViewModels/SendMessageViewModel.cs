@@ -393,6 +393,11 @@ public partial class SendMessageViewModel : ViewModelBase
             return;
         }
 
+        if (!ValidateTimes())
+        {
+            return;
+        }
+
         var updated = BuildSavedMessageFromForm();
         ActiveTemplate.Body = updated.Body;
         ActiveTemplate.ContentType = updated.ContentType;

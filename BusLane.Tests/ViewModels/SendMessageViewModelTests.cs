@@ -346,6 +346,23 @@ public class SendMessageViewModelTests
         template.Category.Should().Be("Orders");
     }
 
+    [Fact]
+    public void UpdateActiveTemplate_WithInvalidTimeToLive_KeepsTheTemplate()
+    {
+        var sut = CreateSut();
+        var template = new SavedMessage { Name = "Create Order", Body = "old", TimeToLive = TimeSpan.FromMinutes(5) };
+        sut.SavedMessages.Add(template);
+        sut.LoadMessageCommand.Execute(template);
+        sut.Body = "new";
+        sut.TimeToLiveText = "-00:05:00";
+
+        sut.UpdateActiveTemplateCommand.Execute(null);
+
+        template.Body.Should().Be("old");
+        template.TimeToLive.Should().Be(TimeSpan.FromMinutes(5));
+        sut.ErrorMessage.Should().Contain("Time to live");
+    }
+
     private SendMessageViewModel CreateSut(IScheduledMessageStore? scheduledMessageStore = null)
     {
         return new SendMessageViewModel(

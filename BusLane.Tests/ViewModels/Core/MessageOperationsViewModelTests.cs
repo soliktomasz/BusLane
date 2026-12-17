@@ -846,14 +846,72 @@ public class MessageOperationsViewModelTests
         sut.LockedMessages.Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task ReceiveLockedMessagesAsync_WhenSessionIsClosedDuringCleanup_DoesNotReceiveFromAnotherSession()
+    {
+        // Arrange
+        var receiver = new DisposableReceiver();
+        var held = CreateReceivedMessage("held", 1) with { SessionReceiverLease = new SessionReceiverLease(receiver, 1) };
+        var operations = Substitute.For<IServiceBusOperations>();
+        operations.ReceiveMessagesAsync(default!, default, default, default, default, default, default)
+            .ReturnsForAnyArgs([held]);
+        var sut = CreateSut(operations, () => "orders", () => null, () => false, () => true);
+        sut.OpenSessionScope("session-a");
+        await sut.ReceiveLockedMessagesAsync();
+        operations.ClearReceivedCalls();
+        receiver.DisposeGate = new TaskCompletionSource();
+
+        // Act
+        var receive = sut.ReceiveLockedMessagesAsync();
+        sut.ClearSessionScope();
+        receiver.DisposeGate.SetResult();
+        await receive;
+
+        // Assert
+        await operations.DidNotReceiveWithAnyArgs()
+            .ReceiveMessagesAsync(default!, default, default, default, default, default, default);
+    }
+
+    [Fact]
+    public async Task ReceiveLockedMessagesAsync_WhenEntityChangesWhileOldLeaseIsReleased_DropsTheNewMessages()
+    {
+        // Arrange
+        var oldReceiver = new DisposableReceiver();
+        var newReceiver = new DisposableReceiver();
+        var operations = Substitute.For<IServiceBusOperations>();
+        operations.ReceiveMessagesAsync(default!, default, default, default, default, default, default).ReturnsForAnyArgs(
+            [CreateReceivedMessage("old", 1) with { SessionReceiverLease = new SessionReceiverLease(oldReceiver, 1) }],
+            [CreateReceivedMessage("new", 2) with { SessionReceiverLease = new SessionReceiverLease(newReceiver, 1) }]);
+        var selected = "queue-a";
+        var sut = CreateSut(operations, () => selected, () => null, () => false, () => true);
+        await sut.ReceiveLockedMessagesAsync();
+        oldReceiver.DisposeGate = new TaskCompletionSource();
+
+        // Act
+        var receive = sut.ReceiveLockedMessagesAsync();
+        selected = "queue-b";
+        await sut.LoadMessagesAsync();
+        oldReceiver.DisposeGate.SetResult();
+        await receive;
+
+        // Assert
+        sut.LockedMessages.Should().BeEmpty();
+        newReceiver.IsDisposed.Should().BeTrue();
+    }
+
     private sealed class DisposableReceiver : ServiceBusReceiver
     {
         public bool IsDisposed { get; private set; }
+        public TaskCompletionSource? DisposeGate { get; set; }
 
-        public override ValueTask DisposeAsync()
+        public override async ValueTask DisposeAsync()
         {
+            if (DisposeGate != null)
+            {
+                await DisposeGate.Task;
+            }
+
             IsDisposed = true;
-            return ValueTask.CompletedTask;
         }
     }
 
