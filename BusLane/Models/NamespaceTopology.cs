@@ -18,7 +18,13 @@ public record QueueTopology(
     TimeSpan DefaultMessageTimeToLive,
     TimeSpan LockDuration,
     bool? DeadLetteringOnMessageExpiration,
-    bool? EnableBatchedOperations);
+    bool? EnableBatchedOperations,
+    int? MaxDeliveryCount = null,
+    TimeSpan? DuplicateDetectionHistoryTimeWindow = null,
+    long? MaxSizeInMegabytes = null,
+    bool? EnablePartitioning = null,
+    string? ForwardTo = null,
+    string? ForwardDeadLetteredMessagesTo = null);
 
 /// <summary>
 /// Desired topic settings and subscriptions captured in a namespace topology document.
@@ -27,7 +33,10 @@ public record TopicTopology(
     string Name,
     TimeSpan DefaultMessageTimeToLive,
     bool? EnableBatchedOperations,
-    IReadOnlyList<SubscriptionTopology> Subscriptions);
+    IReadOnlyList<SubscriptionTopology> Subscriptions,
+    TimeSpan? DuplicateDetectionHistoryTimeWindow = null,
+    long? MaxSizeInMegabytes = null,
+    bool? EnablePartitioning = null);
 
 /// <summary>
 /// Desired subscription settings, forwarding paths, and rules captured in a namespace topology document.
@@ -54,7 +63,8 @@ public record RuleTopology(
     string DisplayExpression,
     string? SqlExpression,
     string? ActionExpression,
-    IReadOnlyDictionary<string, string>? CorrelationProperties);
+    IReadOnlyDictionary<string, string>? CorrelationProperties,
+    IReadOnlyDictionary<string, ScheduledMessagePropertyValue>? TypedCorrelationProperties = null);
 
 public enum TopologyImportActionType
 {

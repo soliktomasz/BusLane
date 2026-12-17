@@ -7,30 +7,23 @@ using FluentAssertions;
 
 public class NamespaceInboxScoringServiceTests
 {
-    private readonly FakeMetricsHistoryStore _metricsHistoryStore = new();
-
     [Fact]
-    public void Rank_WhenDeadLetterGrowthIsHigher_RanksEntityFirst()
+    public void Rank_WhenDeadLetterCountIsHigher_RanksEntityFirst()
     {
         // Arrange
-        _metricsHistoryStore.SetComparison("stable-queue", "DeadLetterCount", currentAverage: 10, previousAverage: 10);
-        _metricsHistoryStore.SetComparison("rising-queue", "DeadLetterCount", currentAverage: 25, previousAverage: 5);
-        _metricsHistoryStore.SetComparison("stable-queue", "ActiveMessageCount", currentAverage: 20, previousAverage: 20);
-        _metricsHistoryStore.SetComparison("rising-queue", "ActiveMessageCount", currentAverage: 20, previousAverage: 20);
-
-        var sut = new NamespaceInboxScoringService(_metricsHistoryStore);
+        var sut = new NamespaceInboxScoringService();
 
         var queues = new[]
         {
-            CreateQueueInfo("stable-queue", activeMessageCount: 20, deadLetterCount: 10),
-            CreateQueueInfo("rising-queue", activeMessageCount: 20, deadLetterCount: 25)
+            CreateQueueInfo("smaller-queue", activeMessageCount: 20, deadLetterCount: 10),
+            CreateQueueInfo("larger-queue", activeMessageCount: 20, deadLetterCount: 25)
         };
 
         // Act
         var rankedItems = sut.Rank(queues, [], []);
 
         // Assert
-        rankedItems.Select(item => item.EntityName).Should().ContainInOrder("rising-queue", "stable-queue");
+        rankedItems.Select(item => item.EntityName).Should().ContainInOrder("larger-queue", "smaller-queue");
         rankedItems[0].Reasons.Should().Contain(reason => reason.Contains("Dead-letter", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -38,16 +31,13 @@ public class NamespaceInboxScoringServiceTests
     public void Rank_WhenEntityHasUnacknowledgedAlerts_IncreasesScoreAndAddsReason()
     {
         // Arrange
-        _metricsHistoryStore.SetComparison("alert-queue", "DeadLetterCount", currentAverage: 3, previousAverage: 3);
-        _metricsHistoryStore.SetComparison("alert-queue", "ActiveMessageCount", currentAverage: 5, previousAverage: 5);
-
         var activeAlerts = new[]
         {
             CreateAlert("alert-queue", isAcknowledged: false),
             CreateAlert("alert-queue", isAcknowledged: false)
         };
 
-        var sut = new NamespaceInboxScoringService(_metricsHistoryStore);
+        var sut = new NamespaceInboxScoringService();
 
         // Act
         var rankedItem = sut.Rank([CreateQueueInfo("alert-queue", activeMessageCount: 5, deadLetterCount: 3)], [], activeAlerts).Single();
@@ -62,12 +52,7 @@ public class NamespaceInboxScoringServiceTests
     public void Rank_WhenQueueHasScheduledMessages_ScheduledPressureOnlyAffectsQueues()
     {
         // Arrange
-        _metricsHistoryStore.SetComparison("queue-with-scheduled", "DeadLetterCount", currentAverage: 0, previousAverage: 0);
-        _metricsHistoryStore.SetComparison("queue-with-scheduled", "ActiveMessageCount", currentAverage: 5, previousAverage: 5);
-        _metricsHistoryStore.SetComparison("topic-a/sub-a", "DeadLetterCount", currentAverage: 0, previousAverage: 0);
-        _metricsHistoryStore.SetComparison("topic-a/sub-a", "ActiveMessageCount", currentAverage: 5, previousAverage: 5);
-
-        var sut = new NamespaceInboxScoringService(_metricsHistoryStore);
+        var sut = new NamespaceInboxScoringService();
 
         var queues = new[]
         {
@@ -92,14 +77,7 @@ public class NamespaceInboxScoringServiceTests
     public void Rank_ReturnsItemsInDescendingScoreOrder()
     {
         // Arrange
-        _metricsHistoryStore.SetComparison("low", "DeadLetterCount", currentAverage: 1, previousAverage: 1);
-        _metricsHistoryStore.SetComparison("low", "ActiveMessageCount", currentAverage: 5, previousAverage: 5);
-        _metricsHistoryStore.SetComparison("medium", "DeadLetterCount", currentAverage: 5, previousAverage: 1);
-        _metricsHistoryStore.SetComparison("medium", "ActiveMessageCount", currentAverage: 10, previousAverage: 5);
-        _metricsHistoryStore.SetComparison("high", "DeadLetterCount", currentAverage: 15, previousAverage: 3);
-        _metricsHistoryStore.SetComparison("high", "ActiveMessageCount", currentAverage: 50, previousAverage: 10);
-
-        var sut = new NamespaceInboxScoringService(_metricsHistoryStore);
+        var sut = new NamespaceInboxScoringService();
 
         var queues = new[]
         {
@@ -166,40 +144,5 @@ public class NamespaceInboxScoringServiceTests
             CurrentValue: 25,
             TriggeredAt: DateTimeOffset.UtcNow,
             IsAcknowledged: isAcknowledged);
-    }
-
-    private sealed class FakeMetricsHistoryStore : IMetricsHistoryStore
-    {
-        private readonly Dictionary<(string EntityName, string MetricName), MetricWindowComparison> _comparisons = [];
-
-        public void SetComparison(string entityName, string metricName, double currentAverage, double previousAverage)
-        {
-            _comparisons[(entityName, metricName)] = new MetricWindowComparison(
-                entityName,
-                metricName,
-                TimeSpan.FromMinutes(15),
-                currentAverage,
-                previousAverage);
-        }
-
-        public void RecordSnapshots(IEnumerable<MetricSnapshot> snapshots)
-        {
-        }
-
-        public IReadOnlyList<MetricSnapshot> GetHistory(string entityName, string metricName, TimeSpan duration)
-        {
-            return [];
-        }
-
-        public MetricWindowComparison CompareWindows(string entityName, string metricName, TimeSpan window)
-        {
-            return _comparisons.TryGetValue((entityName, metricName), out var comparison)
-                ? comparison
-                : new MetricWindowComparison(entityName, metricName, window, 0, 0);
-        }
-
-        public void CleanupExpiredSnapshots()
-        {
-        }
     }
 }

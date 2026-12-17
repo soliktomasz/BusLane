@@ -542,21 +542,6 @@ public partial class EntityOperationsViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void DeleteSubscriptionRequest(SubscriptionInfo? subscription)
-    {
-        if (subscription == null)
-        {
-            return;
-        }
-
-        _confirmation.ShowConfirmation(
-            "Delete subscription",
-            $"Are you sure you want to delete subscription '{subscription.Name}' from topic '{subscription.TopicName}'? This action cannot be undone.",
-            "Delete",
-            () => DeleteSubscriptionAsync(subscription));
-    }
-
-    [RelayCommand]
     private void PurgeQueueActive(QueueInfo? queue) => RequestPurgeQueue(queue, deadLetter: false);
 
     [RelayCommand]
@@ -775,7 +760,7 @@ public partial class EntityOperationsViewModel : ViewModelBase
             "Purge queue messages",
             $"Are you sure you want to purge {scope} from queue '{queue.Name}'?",
             "Purge",
-            () => PurgeAsync(queue.Name, null, deadLetter));
+            () => PurgeAsync(queue.Name, null, deadLetter, queue.RequiresSession));
     }
 
     private void RequestPurgeSubscription(SubscriptionInfo? subscription, bool deadLetter)
@@ -790,7 +775,7 @@ public partial class EntityOperationsViewModel : ViewModelBase
             "Purge subscription messages",
             $"Are you sure you want to purge {scope} from subscription '{subscription.TopicName}/{subscription.Name}'?",
             "Purge",
-            () => PurgeAsync(subscription.TopicName, subscription.Name, deadLetter));
+            () => PurgeAsync(subscription.TopicName, subscription.Name, deadLetter, subscription.RequiresSession));
     }
 
     private async Task DeleteQueueAsync(QueueInfo queue)
@@ -854,45 +839,7 @@ public partial class EntityOperationsViewModel : ViewModelBase
         }
     }
 
-    private async Task DeleteSubscriptionAsync(SubscriptionInfo subscription)
-    {
-        var operations = _getOperations();
-        var navigation = _getNavigation();
-        if (operations == null || navigation == null)
-        {
-            SetNoActiveConnectionStatus();
-            return;
-        }
-
-        try
-        {
-            await operations.DeleteSubscriptionAsync(subscription.TopicName, subscription.Name);
-            var topic = navigation.Topics.FirstOrDefault(t =>
-                string.Equals(t.Name, subscription.TopicName, StringComparison.OrdinalIgnoreCase));
-            if (topic != null)
-            {
-                await ReloadTopicSubscriptionsAsync(topic, operations, navigation);
-            }
-            else
-            {
-                navigation.TopicSubscriptions.Remove(subscription);
-            }
-
-            if (navigation.SelectedSubscription == subscription)
-            {
-                navigation.SelectedSubscription = null;
-                navigation.SelectedEntity = null;
-            }
-
-            _setStatusMessage($"Subscription '{subscription.Name}' deleted");
-        }
-        catch (Exception ex)
-        {
-            _setStatusMessage($"Unable to delete subscription: {ex.Message}");
-        }
-    }
-
-    private async Task PurgeAsync(string entityName, string? subscriptionName, bool deadLetter)
+    private async Task PurgeAsync(string entityName, string? subscriptionName, bool deadLetter, bool requiresSession)
     {
         var operations = _getOperations();
         if (operations == null)
@@ -903,7 +850,7 @@ public partial class EntityOperationsViewModel : ViewModelBase
 
         try
         {
-            await operations.PurgeMessagesAsync(entityName, subscriptionName, deadLetter);
+            await operations.PurgeMessagesAsync(entityName, subscriptionName, deadLetter, requiresSession);
             _setStatusMessage("Messages purged");
         }
         catch (Exception ex)
@@ -932,21 +879,6 @@ public partial class EntityOperationsViewModel : ViewModelBase
         {
             _setStatusMessage($"Unable to delete rule: {ex.Message}");
         }
-    }
-
-    private static void SelectQueue(QueueInfo queue)
-    {
-        _ = queue;
-    }
-
-    private static void SelectTopic(TopicInfo topic)
-    {
-        _ = topic;
-    }
-
-    private static void SelectSubscription(SubscriptionInfo subscription)
-    {
-        _ = subscription;
     }
 
     private static void ReplaceQueue(NavigationState navigation, QueueInfo oldQueue, QueueInfo newQueue)

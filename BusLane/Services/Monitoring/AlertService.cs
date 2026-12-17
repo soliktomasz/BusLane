@@ -146,7 +146,8 @@ public class AlertService : IAlertService
 
     public Task<IEnumerable<AlertEvent>> EvaluateAlertsAsync(
         IEnumerable<QueueInfo> queues,
-        IEnumerable<SubscriptionInfo> subscriptions)
+        IEnumerable<SubscriptionInfo> subscriptions,
+        string? namespaceEndpoint = null)
     {
         var newAlerts = new List<AlertEvent>();
         var suppressedHistory = new List<AlertHistoryEntry>();
@@ -166,7 +167,7 @@ public class AlertService : IAlertService
                 if (!MatchesEntityPattern(queue.Name, rule.EntityPattern))
                     continue;
 
-                var evaluation = EvaluateRule(rule, queue.Name, "Queue", queue);
+                var evaluation = EvaluateRule(rule, queue.Name, "Queue", queue, namespaceEndpoint);
                 if (evaluation.SuppressHistory != null)
                 {
                     suppressedHistory.Add(evaluation.SuppressHistory);
@@ -185,7 +186,7 @@ public class AlertService : IAlertService
                 if (!MatchesEntityPattern(entityName, rule.EntityPattern))
                     continue;
 
-                var evaluation = EvaluateRuleForSubscription(rule, entityName, sub);
+                var evaluation = EvaluateRuleForSubscription(rule, entityName, sub, namespaceEndpoint);
                 if (evaluation.SuppressHistory != null)
                 {
                     suppressedHistory.Add(evaluation.SuppressHistory);
@@ -215,6 +216,7 @@ public class AlertService : IAlertService
                 if (!_triggeredAlertKeys.Contains(key))
                 {
                     _triggeredAlertKeys.Add(key);
+                    _activeAlerts.RemoveAll(active => !active.IsAcknowledged && GetAlertKey(active) == key);
                     _activeAlerts.Add(alert);
                     _lastTriggeredAtByKey[key] = _nowProvider();
                     triggeredAlerts.Add(alert);
@@ -255,7 +257,7 @@ public class AlertService : IAlertService
         return Task.FromResult<IEnumerable<AlertEvent>>(triggeredAlerts);
     }
 
-    private AlertEvaluationResult EvaluateRule(AlertRule rule, string entityName, string entityType, QueueInfo queue)
+    private AlertEvaluationResult EvaluateRule(AlertRule rule, string entityName, string entityType, QueueInfo queue, string? namespaceEndpoint)
     {
         double currentValue = rule.Type switch
         {
@@ -265,10 +267,10 @@ public class AlertService : IAlertService
             _ => 0
         };
 
-        return BuildEvaluationResult(rule, entityName, entityType, currentValue);
+        return BuildEvaluationResult(rule, entityName, entityType, currentValue, namespaceEndpoint);
     }
 
-    private AlertEvaluationResult EvaluateRuleForSubscription(AlertRule rule, string entityName, SubscriptionInfo sub)
+    private AlertEvaluationResult EvaluateRuleForSubscription(AlertRule rule, string entityName, SubscriptionInfo sub, string? namespaceEndpoint)
     {
         double currentValue = rule.Type switch
         {
@@ -277,15 +279,21 @@ public class AlertService : IAlertService
             _ => 0
         };
 
-        return BuildEvaluationResult(rule, entityName, "Subscription", currentValue);
+        return BuildEvaluationResult(rule, entityName, "Subscription", currentValue, namespaceEndpoint);
     }
 
-    private AlertEvaluationResult BuildEvaluationResult(AlertRule rule, string entityName, string entityType, double currentValue)
+    private AlertEvaluationResult BuildEvaluationResult(AlertRule rule, string entityName, string entityType, double currentValue, string? namespaceEndpoint)
     {
-        var alertKey = $"{rule.Id}:{entityName}:{rule.Type}";
+        var alertKey = GetAlertKey(rule, entityName, namespaceEndpoint);
         if (currentValue < rule.Threshold)
         {
             _suppressionByKey.TryRemove(alertKey, out _);
+            lock (_lock)
+            {
+                // The problem is gone, so the next one must alert again
+                _triggeredAlertKeys.Remove(alertKey);
+            }
+
             return new AlertEvaluationResult(null, null);
         }
 
@@ -311,7 +319,8 @@ public class AlertService : IAlertService
                 entityName,
                 entityType,
                 currentValue,
-                now),
+                now,
+                NamespaceEndpoint: namespaceEndpoint),
             null);
 
         AlertEvaluationResult Suppress(AlertSuppressionReason reason)
@@ -360,10 +369,11 @@ public class AlertService : IAlertService
         return regex?.IsMatch(entityName) ?? entityName.Contains(pattern, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string GetAlertKey(AlertEvent alert)
-    {
-        return $"{alert.Rule.Id}:{alert.EntityName}:{alert.Rule.Type}";
-    }
+    private static string GetAlertKey(AlertEvent alert) =>
+        GetAlertKey(alert.Rule, alert.EntityName, alert.NamespaceEndpoint);
+
+    private static string GetAlertKey(AlertRule rule, string entityName, string? namespaceEndpoint) =>
+        $"{rule.Id}:{namespaceEndpoint}:{entityName}:{rule.Type}";
 
     public void AcknowledgeAlert(string alertId)
     {
@@ -519,6 +529,7 @@ public class AlertService : IAlertService
             catch (Exception ex)
             {
                 Log.Debug(ex, "Failed to load alert rules from {Path}, using defaults", _rulesPath);
+                AtomicFile.PreserveUnreadable(_rulesPath);
             }
         }
     }

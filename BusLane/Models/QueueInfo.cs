@@ -15,5 +15,13 @@ public record QueueInfo(
     DateTimeOffset? AccessedAt,
     bool RequiresSession,
     TimeSpan DefaultMessageTtl,
-    TimeSpan LockDuration
+    TimeSpan LockDuration,
+    int? MaxDeliveryCount = null,
+    bool? DeadLetteringOnMessageExpiration = null,
+    TimeSpan? DuplicateDetectionHistoryTimeWindow = null,
+    long? MaxSizeInMegabytes = null,
+    bool? EnablePartitioning = null,
+    bool? EnableBatchedOperations = null,
+    string? ForwardTo = null,
+    string? ForwardDeadLetteredMessagesTo = null
 ) : IMessageEntity;

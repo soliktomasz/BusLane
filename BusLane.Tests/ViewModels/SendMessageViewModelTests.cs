@@ -33,6 +33,35 @@ public class SendMessageViewModelTests
         saved.Tags.Should().Equal("smoke", "billing");
     }
 
+    [Theory]
+    [InlineData("tomorow 9am", null)]
+    [InlineData(null, "half an hour")]
+    [InlineData(null, "-5")]
+    public async Task SendCommand_WithUnreadableTime_ShowsErrorAndSendsNothing(string? scheduledText, string? ttlText)
+    {
+        var sut = CreateSut();
+        sut.Body = "payload";
+        sut.ScheduledEnqueueTimeText = scheduledText;
+        sut.TimeToLiveText = ttlText;
+
+        await sut.SendCommand.ExecuteAsync(null);
+
+        sut.ErrorMessage.Should().NotBeNullOrWhiteSpace();
+        _operations.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SendCommand_WithPlainNumberTimeToLive_UsesSeconds()
+    {
+        var sut = CreateSut();
+        sut.Body = "payload";
+        sut.TimeToLiveText = "1800";
+
+        await sut.SendCommand.ExecuteAsync(null);
+
+        _operations.ReceivedCalls().Single().GetArguments()[12].Should().Be(TimeSpan.FromMinutes(30));
+    }
+
     [Fact]
     public void FilteredSavedMessages_WithSearchQuery_MatchesNameCategoryTagsAndPayload()
     {

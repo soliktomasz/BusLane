@@ -91,8 +91,14 @@ public class NamespaceTopologyService : INamespaceTopologyService
                 q.RequiresSession,
                 q.DefaultMessageTtl,
                 q.LockDuration,
-                DeadLetteringOnMessageExpiration: null,
-                EnableBatchedOperations: null))
+                q.DeadLetteringOnMessageExpiration,
+                q.EnableBatchedOperations,
+                q.MaxDeliveryCount,
+                q.DuplicateDetectionHistoryTimeWindow,
+                ExportMaxSize(q.MaxSizeInMegabytes, q.EnablePartitioning),
+                q.EnablePartitioning,
+                q.ForwardTo,
+                q.ForwardDeadLetteredMessagesTo))
             .ToList();
 
         var topics = new List<TopicTopology>();
@@ -109,7 +115,8 @@ public class NamespaceTopologyService : INamespaceTopologyService
                         r.DisplayExpression,
                         r.SqlExpression,
                         r.ActionExpression,
-                        r.CorrelationProperties))
+                        r.CorrelationProperties,
+                        r.TypedCorrelationProperties))
                     .ToList();
 
                 subscriptions.Add(new SubscriptionTopology(
@@ -129,8 +136,11 @@ public class NamespaceTopologyService : INamespaceTopologyService
             topics.Add(new TopicTopology(
                 topic.Name,
                 topic.DefaultMessageTtl,
-                EnableBatchedOperations: null,
-                subscriptions));
+                topic.EnableBatchedOperations,
+                subscriptions,
+                topic.DuplicateDetectionHistoryTimeWindow,
+                ExportMaxSize(topic.MaxSizeInMegabytes, topic.EnablePartitioning),
+                topic.EnablePartitioning));
         }
 
         return new NamespaceTopologyDocument(
@@ -157,7 +167,7 @@ public class NamespaceTopologyService : INamespaceTopologyService
         {
             if (!existingQueues.TryGetValue(queue.Name, out var existingQueue))
             {
-                actions.Add(new TopologyImportAction(TopologyImportActionType.CreateQueue, queue.Name, $"Create queue {queue.Name}"));
+                actions.Add(new TopologyImportAction(TopologyImportActionType.CreateQueue, queue.Name, $"Create queue {queue.Name}{DescribeSkippedForwarding(queue)}"));
             }
             else if (QueueNeedsUpdate(existingQueue, queue))
             {
@@ -282,7 +292,20 @@ public class NamespaceTopologyService : INamespaceTopologyService
 
     private static bool QueueNeedsUpdate(QueueInfo existing, QueueTopology desired) =>
         existing.DefaultMessageTtl != desired.DefaultMessageTimeToLive ||
-        existing.LockDuration != desired.LockDuration;
+        existing.LockDuration != desired.LockDuration ||
+        (desired.MaxDeliveryCount.HasValue && existing.MaxDeliveryCount != desired.MaxDeliveryCount) ||
+        (desired.DeadLetteringOnMessageExpiration.HasValue &&
+         existing.DeadLetteringOnMessageExpiration != desired.DeadLetteringOnMessageExpiration);
+
+    // shortcut: partitioned entities keep the default size, because Standard reports 16 times the size
+    // it accepts on create. Export the real value once the namespace tier is known here.
+    private static long? ExportMaxSize(long? maxSizeInMegabytes, bool? enablePartitioning) =>
+        enablePartitioning == true ? null : maxSizeInMegabytes;
+
+    private static string DescribeSkippedForwarding(QueueTopology queue) =>
+        string.IsNullOrWhiteSpace(queue.ForwardTo) && string.IsNullOrWhiteSpace(queue.ForwardDeadLetteredMessagesTo)
+            ? string.Empty
+            : " (auto-forwarding is not copied, set it up yourself)";
 
     private static bool SubscriptionNeedsUpdate(SubscriptionInfo existing, SubscriptionTopology desired) =>
         existing.LockDuration != desired.LockDuration ||
@@ -299,18 +322,27 @@ public class NamespaceTopologyService : INamespaceTopologyService
         queue.RequiresSession,
         queue.DefaultMessageTimeToLive,
         queue.LockDuration,
-        EnableBatchedOperations: queue.EnableBatchedOperations);
+        queue.DuplicateDetectionHistoryTimeWindow,
+        queue.MaxSizeInMegabytes,
+        queue.EnablePartitioning,
+        queue.EnableBatchedOperations,
+        queue.MaxDeliveryCount,
+        queue.DeadLetteringOnMessageExpiration);
 
     private static QueueUpdateOptions ToQueueUpdateOptions(QueueTopology queue) => new(
         queue.LockDuration,
         queue.DefaultMessageTimeToLive,
         queue.DeadLetteringOnMessageExpiration,
-        queue.EnableBatchedOperations);
+        queue.EnableBatchedOperations,
+        queue.MaxDeliveryCount);
 
     private static TopicCreationOptions ToTopicCreationOptions(TopicTopology topic) => new(
         topic.Name,
         topic.DefaultMessageTimeToLive,
-        EnableBatchedOperations: topic.EnableBatchedOperations);
+        topic.DuplicateDetectionHistoryTimeWindow,
+        topic.MaxSizeInMegabytes,
+        topic.EnablePartitioning,
+        topic.EnableBatchedOperations);
 
     private static TopicUpdateOptions ToTopicUpdateOptions(TopicTopology topic) => new(
         topic.DefaultMessageTimeToLive,
@@ -331,7 +363,8 @@ public class NamespaceTopologyService : INamespaceTopologyService
         rule.SqlExpression,
         rule.FilterType,
         rule.ActionExpression,
-        rule.CorrelationProperties);
+        rule.CorrelationProperties,
+        rule.TypedCorrelationProperties);
 
     private static (TopicTopology Topic, SubscriptionTopology Subscription) FindSubscription(NamespaceTopologyDocument document, string path)
     {

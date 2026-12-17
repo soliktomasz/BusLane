@@ -590,7 +590,7 @@
                                                                                                   Command="{Binding $parent[Window].DataContext.EntityOperations.OpenSubscriptionEditCommand}"
                                                                                                   CommandParameter="{Binding}"/>
                                                                                         <MenuItem Header="Delete Subscription"
-                                                                                                  Command="{Binding $parent[Window].DataContext.EntityOperations.DeleteSubscriptionRequestCommand}"
+                                                                                                  Command="{Binding $parent[Window].DataContext.DeleteSubscriptionRequestCommand}"
                                                                                                   CommandParameter="{Binding}"/>
                                                                                         <MenuItem Header="Pin"
                                                                                                   Command="{Binding $parent[Window].DataContext.ToggleEntityPinCommand}"

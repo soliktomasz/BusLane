@@ -87,7 +87,7 @@ public class NamespaceDashboardViewModelTests
     {
         // Arrange
         var scoringService = Substitute.For<INamespaceInboxScoringService>();
-        scoringService.Rank(Arg.Any<IEnumerable<QueueInfo>>(), Arg.Any<IEnumerable<SubscriptionInfo>>(), Arg.Any<IEnumerable<AlertEvent>>(), Arg.Any<TimeSpan?>())
+        scoringService.Rank(Arg.Any<IEnumerable<QueueInfo>>(), Arg.Any<IEnumerable<SubscriptionInfo>>(), Arg.Any<IEnumerable<AlertEvent>>())
             .Returns([
                 new NamespaceInboxItem(
                     "orders",

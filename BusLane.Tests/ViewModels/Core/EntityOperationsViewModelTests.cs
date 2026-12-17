@@ -736,33 +736,6 @@ public class EntityOperationsViewModelTests
     }
 
     [Fact]
-    public async Task DeleteSubscriptionRequestCommand_RequestsConfirmationBeforeDeleting()
-    {
-        // Arrange
-        var operations = Substitute.For<IServiceBusOperations>();
-        operations.GetSubscriptionsAsync("orders-topic", Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IEnumerable<SubscriptionInfo>>([]));
-        var navigation = new NavigationState();
-        navigation.Topics.Add(new TopicInfo("orders-topic", 1024, 1, null, TimeSpan.FromDays(14)));
-        var confirmation = new ConfirmationDialogViewModel();
-        var _sut = CreateSut(operations, navigation, confirmation);
-        var subscription = new SubscriptionInfo("processor", "orders-topic", 0, 0, 0, null, false);
-
-        // Act
-        _sut.DeleteSubscriptionRequestCommand.Execute(subscription);
-
-        // Assert
-        confirmation.ShowConfirmDialog.Should().BeTrue();
-        await operations.DidNotReceive().DeleteSubscriptionAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
-
-        // Act
-        await confirmation.ExecuteConfirmDialogAsync();
-
-        // Assert
-        await operations.Received(1).DeleteSubscriptionAsync("orders-topic", "processor", Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public void OpenQueueInAzurePortalCommand_WithNamespaceResourceId_OpensQueuePortalUrl()
     {
         // Arrange

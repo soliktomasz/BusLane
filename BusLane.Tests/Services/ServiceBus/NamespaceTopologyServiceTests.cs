@@ -1,5 +1,7 @@
 namespace BusLane.Tests.Services.ServiceBus;
 
+using Azure.Messaging.ServiceBus;
+using Azure.Messaging.ServiceBus.Administration;
 using BusLane.Models;
 using BusLane.Services.ServiceBus;
 using FluentAssertions;
@@ -57,7 +59,7 @@ public class NamespaceTopologyServiceTests
         var normalizedJson = json.ToLowerInvariant();
         normalizedJson.Should().NotContain("connectionstring");
         normalizedJson.Should().NotContain("sharedaccesskey");
-        normalizedJson.Should().NotContain("messages");
+        normalizedJson.Should().NotContain("\"messages\"");
     }
 
     [Fact]
@@ -465,6 +467,55 @@ public class NamespaceTopologyServiceTests
             operations.CreateSubscriptionAsync("events", Arg.Any<SubscriptionCreationOptions>(), Arg.Any<CancellationToken>());
             operations.DeleteSubscriptionRuleAsync("events", "processor", "$Default", Arg.Any<CancellationToken>());
         });
+    }
+
+    [Fact]
+    public async Task ExportThenImport_KeepsQueueSettingsAndCorrelationPropertyTypes()
+    {
+        // Arrange - the source filter matches the number 5, which the text "5" would never match
+        var filter = new CorrelationRuleFilter();
+        filter.ApplicationProperties["priority"] = 5;
+        var rule = ServiceBusOperations.MapToSubscriptionRuleInfo(
+            ServiceBusModelFactory.RuleProperties("priority", filter, null));
+        var source = Substitute.For<IServiceBusOperations>();
+        source.GetQueuesAsync(Arg.Any<CancellationToken>()).Returns([
+            new QueueInfo("orders", 0, 0, 0, 0, 0, null, false, TimeSpan.FromDays(7), TimeSpan.FromSeconds(30),
+                MaxDeliveryCount: 3,
+                DeadLetteringOnMessageExpiration: true,
+                DuplicateDetectionHistoryTimeWindow: TimeSpan.FromMinutes(20),
+                MaxSizeInMegabytes: 2048,
+                EnablePartitioning: false,
+                ForwardTo: "archive")
+        ]);
+        source.GetTopicsAsync(Arg.Any<CancellationToken>()).Returns([new TopicInfo("events", 0, 1, null, TimeSpan.FromDays(14))]);
+        source.GetSubscriptionsAsync("events", Arg.Any<CancellationToken>()).Returns([
+            new SubscriptionInfo("processor", "events", 0, 0, 0, null, false)
+        ]);
+        source.GetSubscriptionRulesAsync("events", "processor", Arg.Any<CancellationToken>()).Returns([rule]);
+        var target = Substitute.For<IServiceBusOperations>();
+        QueueCreationOptions? createdQueue = null;
+        SubscriptionRuleCreationOptions? createdRule = null;
+        await target.CreateQueueAsync(Arg.Do<QueueCreationOptions>(options => createdQueue = options), Arg.Any<CancellationToken>());
+        await target.CreateSubscriptionRuleAsync("events", "processor",
+            Arg.Do<SubscriptionRuleCreationOptions>(options => createdRule = options), Arg.Any<CancellationToken>());
+        var sut = new NamespaceTopologyService();
+
+        // Act
+        var json = NamespaceTopologySerializer.Serialize(await sut.ExportAsync(source));
+        var document = NamespaceTopologySerializer.Deserialize(json);
+        var plan = await sut.BuildImportPlanAsync(target, document);
+        await sut.ApplyImportPlanAsync(target, document, plan);
+
+        // Assert
+        var queue = ServiceBusOperations.BuildCreateQueueOptions(createdQueue!);
+        queue.MaxDeliveryCount.Should().Be(3);
+        queue.DeadLetteringOnMessageExpiration.Should().BeTrue();
+        queue.RequiresDuplicateDetection.Should().BeTrue();
+        queue.DuplicateDetectionHistoryTimeWindow.Should().Be(TimeSpan.FromMinutes(20));
+        queue.MaxSizeInMegabytes.Should().Be(2048);
+        plan.Actions.Single(a => a.EntityPath == "orders").Description.Should().Contain("auto-forwarding is not copied");
+        ServiceBusOperations.BuildCreateRuleOptions(createdRule!).Filter.Should().BeOfType<CorrelationRuleFilter>()
+            .Which.ApplicationProperties["priority"].Should().Be(5);
     }
 
     [Fact]

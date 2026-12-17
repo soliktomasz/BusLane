@@ -145,25 +145,6 @@ public class ScheduledMessageStore : IScheduledMessageStore
         }
     }
 
-    // Retained for compatibility with existing callers. New lifecycle code records resolution.
-    public async Task RemoveAsync(string entityName, long sequenceNumber, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(entityName);
-        await _mutationLock.WaitAsync(ct);
-        try
-        {
-            var entries = (await ReadCoreAsync(ct)).ToList();
-            entries.RemoveAll(e =>
-                string.Equals(e.EntityName, entityName, StringComparison.OrdinalIgnoreCase) &&
-                e.SequenceNumber == sequenceNumber);
-            await WriteCoreAsync(entries, ct);
-        }
-        finally
-        {
-            _mutationLock.Release();
-        }
-    }
-
     private async Task<IReadOnlyList<ScheduledMessageIndexEntry>> ReadCoreAsync(CancellationToken ct)
     {
         if (!File.Exists(_path))

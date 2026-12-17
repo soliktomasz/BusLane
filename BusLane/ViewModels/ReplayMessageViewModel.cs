@@ -235,9 +235,9 @@ public partial class ReplayMessageViewModel : ViewModelBase
         TimeSpan? timeToLive = null;
         if (!string.IsNullOrWhiteSpace(TimeToLiveText))
         {
-            if (!TimeSpan.TryParse(TimeToLiveText, out var parsed))
+            if (!SendMessageViewModel.TryParseTimeToLive(TimeToLiveText, out var parsed))
             {
-                error = "Time to live must be a valid time span";
+                error = "Time to live must be a positive number of seconds or a valid time span";
                 return false;
             }
 

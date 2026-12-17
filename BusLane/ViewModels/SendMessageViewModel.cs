@@ -126,6 +126,11 @@ public partial class SendMessageViewModel : ViewModelBase
     [RelayCommand]
     private async Task SendAsync()
     {
+        if (!ValidateTimes())
+        {
+            return;
+        }
+
         var templateValues = TemplateTokenValues.ToDictionary(t => t.Name, t => (string?)t.Value, StringComparer.OrdinalIgnoreCase);
         var currentMessage = BuildSavedMessageFromForm();
         var missingTokens = MessageTemplateEngine.FindMissingTokenValues(currentMessage, templateValues);
@@ -294,6 +299,11 @@ public partial class SendMessageViewModel : ViewModelBase
         if (string.IsNullOrWhiteSpace(SaveMessageName))
         {
             ErrorMessage = "Please enter a name for the saved message";
+            return;
+        }
+
+        if (!ValidateTimes())
+        {
             return;
         }
 
@@ -821,19 +831,39 @@ public partial class SendMessageViewModel : ViewModelBase
         };
     }
 
-    private TimeSpan? ParseTimeToLive()
+    private bool ValidateTimes()
     {
-        if (string.IsNullOrWhiteSpace(TimeToLiveText))
+        if (!string.IsNullOrWhiteSpace(TimeToLiveText) && ParseTimeToLive() == null)
         {
-            return null;
+            ErrorMessage = "Time to live must be a positive number of seconds or a time like 00:30:00";
+            return false;
         }
 
-        if (TimeSpan.TryParse(TimeToLiveText, out var ttl))
+        if (!string.IsNullOrWhiteSpace(ScheduledEnqueueTimeText) && ParseScheduledEnqueueTime() == null)
         {
-            return ttl;
+            ErrorMessage = "Scheduled enqueue time must be a date and time like 2026-10-17T10:00:00Z";
+            return false;
         }
 
-        return int.TryParse(TimeToLiveText, out var seconds) ? TimeSpan.FromSeconds(seconds) : null;
+        return true;
+    }
+
+    private TimeSpan? ParseTimeToLive() =>
+        TryParseTimeToLive(TimeToLiveText, out var ttl) ? ttl : null;
+
+    internal static bool TryParseTimeToLive(string? text, out TimeSpan timeToLive)
+    {
+        // Seconds first: TimeSpan.TryParse reads a plain number as days
+        if (int.TryParse(text, out var seconds))
+        {
+            timeToLive = TimeSpan.FromSeconds(seconds);
+        }
+        else if (!TimeSpan.TryParse(text, out timeToLive))
+        {
+            return false;
+        }
+
+        return timeToLive > TimeSpan.Zero;
     }
 
     private DateTimeOffset? ParseScheduledEnqueueTime()
@@ -844,14 +874,6 @@ public partial class SendMessageViewModel : ViewModelBase
         }
 
         return DateTimeOffset.TryParse(ScheduledEnqueueTimeText, out var scheduledTime) ? scheduledTime : null;
-    }
-
-    private static string BuildBodyPreview(string body)
-    {
-        const int maxPreviewLength = 200;
-        return body.Length <= maxPreviewLength
-            ? body
-            : body[..maxPreviewLength];
     }
 
     private void RefreshTemplateTokenValues(SavedMessage message)

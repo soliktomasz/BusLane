@@ -5,5 +5,5 @@ namespace BusLane.Services.Diagnostics;
 /// </summary>
 public interface IDiagnosticBundleService
 {
-    Task<string> ExportAsync(bool includeMessageBodies = false, CancellationToken ct = default);
+    Task<string> ExportAsync(CancellationToken ct = default);
 }

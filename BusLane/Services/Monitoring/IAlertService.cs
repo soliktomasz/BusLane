@@ -40,11 +40,12 @@ public interface IAlertService
     void SetRuleEnabled(string ruleId, bool enabled);
 
     /// <summary>
-    /// Evaluate alerts against current queue/subscription metrics
+    /// Evaluate alerts against current queue/subscription metrics of one namespace
     /// </summary>
     Task<IEnumerable<AlertEvent>> EvaluateAlertsAsync(
         IEnumerable<QueueInfo> queues,
-        IEnumerable<SubscriptionInfo> subscriptions);
+        IEnumerable<SubscriptionInfo> subscriptions,
+        string? namespaceEndpoint = null);
 
     /// <summary>
     /// Acknowledge an alert

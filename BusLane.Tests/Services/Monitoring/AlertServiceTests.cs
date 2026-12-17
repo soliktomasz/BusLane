@@ -323,6 +323,55 @@ public class AlertServiceTests
     }
 
     [Fact]
+    public async Task EvaluateAlertsAsync_WhenProblemReturnsAfterRecovery_TriggersAgain()
+    {
+        _sut.AddRule(CreateTestRule(threshold: 10));
+
+        await _sut.EvaluateAlertsAsync([CreateQueue(50)], []);
+        await _sut.EvaluateAlertsAsync([CreateQueue(0)], []);
+        var again = await _sut.EvaluateAlertsAsync([CreateQueue(50)], []);
+
+        again.Should().ContainSingle();
+        _sut.ActiveAlerts.Should().ContainSingle("the older entry for the same problem is replaced");
+    }
+
+    [Fact]
+    public async Task EvaluateAlertsAsync_WithSameQueueNameInTwoNamespaces_TriggersForBoth()
+    {
+        _sut.AddRule(CreateTestRule(threshold: 10));
+
+        var first = await _sut.EvaluateAlertsAsync([CreateQueue(50)], [], "dev");
+        var second = await _sut.EvaluateAlertsAsync([CreateQueue(50)], [], "prod");
+        var repeated = await _sut.EvaluateAlertsAsync([CreateQueue(50)], [], "dev");
+
+        first.Should().ContainSingle();
+        second.Should().ContainSingle();
+        repeated.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AddRule_WhenRulesFileIsDamaged_KeepsACopyOfIt()
+    {
+        var directory = Directory.CreateTempSubdirectory("BusLane-AlertServiceTests-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "rules.json");
+            File.WriteAllText(path, "{damaged");
+
+            new AlertService(path, Path.Combine(directory.FullName, "history.json")).AddRule(CreateTestRule());
+
+            File.ReadAllText(directory.GetFiles("rules.json.*.bak").Single().FullName).Should().Be("{damaged");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static QueueInfo CreateQueue(long deadLetters) =>
+        new("orders", deadLetters, 0, deadLetters, 0, 0, null, false, TimeSpan.FromDays(14), TimeSpan.FromMinutes(1));
+
+    [Fact]
     public async Task EvaluateAlertsAsync_RaisesAlertTriggeredEvent()
     {
         // Arrange

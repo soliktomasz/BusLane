@@ -68,18 +68,7 @@ public class AzureCredentialOperations : ServiceBusOperationsBase, IAzureCredent
 
         await foreach (var q in ns.GetServiceBusQueues().GetAllAsync(cancellationToken: ct))
         {
-            queues.Add(new QueueInfo(
-                q.Data.Name,
-                q.Data.MessageCount ?? 0,
-                q.Data.CountDetails?.ActiveMessageCount ?? 0,
-                q.Data.CountDetails?.DeadLetterMessageCount ?? 0,
-                q.Data.CountDetails?.ScheduledMessageCount ?? 0,
-                q.Data.SizeInBytes ?? 0,
-                q.Data.AccessedOn,
-                q.Data.RequiresSession ?? false,
-                q.Data.DefaultMessageTimeToLive ?? ServiceBusOperations.Options.DefaultMessageTimeToLive,
-                q.Data.LockDuration ?? ServiceBusOperations.Options.DefaultLockDuration
-            ));
+            queues.Add(MapToQueueInfo(q.Data));
         }
         Log.Debug("Retrieved {Count} queues from {Endpoint}", queues.Count, _endpoint);
         return queues;
@@ -91,20 +80,7 @@ public class AzureCredentialOperations : ServiceBusOperationsBase, IAzureCredent
         {
             var ns = _getNamespaceResource();
             var queue = await ns.GetServiceBusQueueAsync(queueName, ct);
-            var q = queue.Value;
-
-            return new QueueInfo(
-                q.Data.Name,
-                q.Data.MessageCount ?? 0,
-                q.Data.CountDetails?.ActiveMessageCount ?? 0,
-                q.Data.CountDetails?.DeadLetterMessageCount ?? 0,
-                q.Data.CountDetails?.ScheduledMessageCount ?? 0,
-                q.Data.SizeInBytes ?? 0,
-                q.Data.AccessedOn,
-                q.Data.RequiresSession ?? false,
-                q.Data.DefaultMessageTimeToLive ?? ServiceBusOperations.Options.DefaultMessageTimeToLive,
-                q.Data.LockDuration ?? ServiceBusOperations.Options.DefaultLockDuration
-            );
+            return MapToQueueInfo(queue.Value.Data);
         }
         catch (Exception ex)
         {
@@ -120,13 +96,7 @@ public class AzureCredentialOperations : ServiceBusOperationsBase, IAzureCredent
 
         await foreach (var t in ns.GetServiceBusTopics().GetAllAsync(cancellationToken: ct))
         {
-            topics.Add(new TopicInfo(
-                t.Data.Name,
-                t.Data.SizeInBytes ?? 0,
-                t.Data.SubscriptionCount ?? 0,
-                t.Data.AccessedOn,
-                t.Data.DefaultMessageTimeToLive ?? ServiceBusOperations.Options.DefaultMessageTimeToLive
-            ));
+            topics.Add(MapToTopicInfo(t.Data));
         }
         return topics;
     }
@@ -137,15 +107,7 @@ public class AzureCredentialOperations : ServiceBusOperationsBase, IAzureCredent
         {
             var ns = _getNamespaceResource();
             var topic = await ns.GetServiceBusTopicAsync(topicName, ct);
-            var t = topic.Value;
-
-            return new TopicInfo(
-                t.Data.Name,
-                t.Data.SizeInBytes ?? 0,
-                t.Data.SubscriptionCount ?? 0,
-                t.Data.AccessedOn,
-                t.Data.DefaultMessageTimeToLive ?? ServiceBusOperations.Options.DefaultMessageTimeToLive
-            );
+            return MapToTopicInfo(topic.Value.Data);
         }
         catch (Exception ex)
         {
@@ -266,6 +228,11 @@ public class AzureCredentialOperations : ServiceBusOperationsBase, IAzureCredent
             data.EnableBatchedOperations = options.EnableBatchedOperations.Value;
         }
 
+        if (options.MaxDeliveryCount.HasValue)
+        {
+            data.MaxDeliveryCount = options.MaxDeliveryCount.Value;
+        }
+
         await queue.UpdateAsync(WaitUntil.Completed, data, ct);
     }
 
@@ -361,6 +328,41 @@ public class AzureCredentialOperations : ServiceBusOperationsBase, IAzureCredent
     }
 
     #region Private Helpers
+
+    private static QueueInfo MapToQueueInfo(ServiceBusQueueData queue) => new(
+        queue.Name,
+        queue.MessageCount ?? 0,
+        queue.CountDetails?.ActiveMessageCount ?? 0,
+        queue.CountDetails?.DeadLetterMessageCount ?? 0,
+        queue.CountDetails?.ScheduledMessageCount ?? 0,
+        queue.SizeInBytes ?? 0,
+        queue.AccessedOn,
+        queue.RequiresSession ?? false,
+        queue.DefaultMessageTimeToLive ?? ServiceBusOperations.Options.DefaultMessageTimeToLive,
+        queue.LockDuration ?? ServiceBusOperations.Options.DefaultLockDuration,
+        queue.MaxDeliveryCount,
+        queue.DeadLetteringOnMessageExpiration,
+        queue.RequiresDuplicateDetection == true ? queue.DuplicateDetectionHistoryTimeWindow : null,
+        queue.MaxSizeInMegabytes,
+        queue.EnablePartitioning,
+        queue.EnableBatchedOperations,
+        queue.ForwardTo,
+        queue.ForwardDeadLetteredMessagesTo
+    );
+
+    private static TopicInfo MapToTopicInfo(ServiceBusTopicData topic) => new(
+        topic.Name,
+        topic.SizeInBytes ?? 0,
+        topic.SubscriptionCount ?? 0,
+        topic.AccessedOn,
+        topic.DefaultMessageTimeToLive ?? ServiceBusOperations.Options.DefaultMessageTimeToLive
+    )
+    {
+        DuplicateDetectionHistoryTimeWindow = topic.RequiresDuplicateDetection == true ? topic.DuplicateDetectionHistoryTimeWindow : null,
+        MaxSizeInMegabytes = topic.MaxSizeInMegabytes,
+        EnablePartitioning = topic.EnablePartitioning,
+        EnableBatchedOperations = topic.EnableBatchedOperations
+    };
 
     private static string NormalizeEndpoint(string endpoint)
     {

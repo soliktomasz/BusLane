@@ -117,6 +117,7 @@ public class ConnectionStorageService : IConnectionStorageService
 
         List<SavedConnection>? loadedConnections = null;
         List<StoredConnection> undecryptableConnections = [];
+        var needsReencryption = false;
 
         if (!File.Exists(_storagePath))
         {
@@ -132,6 +133,7 @@ public class ConnectionStorageService : IConnectionStorageService
             {
                 var storedConnections = DeserializeList<StoredConnection>(json, JsonOptions);
 
+                needsReencryption = storedConnections.Any(stored => _encryptionService.IsLegacyEncrypted(stored.EncryptedConnectionString));
                 loadedConnections = storedConnections
                     .Select(stored =>
                     {
@@ -192,6 +194,18 @@ public class ConnectionStorageService : IConnectionStorageService
         _connections = loadedConnections ?? [];
         _undecryptableConnections = undecryptableConnections;
         _loaded = true;
+
+        if (needsReencryption && _connections.Count > 0)
+        {
+            try
+            {
+                PersistConnections();
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Failed to encrypt saved connections with the new key; will try again on next start");
+            }
+        }
     }
 
     private void PersistConnections()

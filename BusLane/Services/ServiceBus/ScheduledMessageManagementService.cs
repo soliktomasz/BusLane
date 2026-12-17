@@ -111,6 +111,12 @@ public sealed class ScheduledMessageManagementService : IScheduledMessageManagem
             return error;
         }
 
+        // Duplicate detection would silently drop a replacement that reuses the original ID.
+        if (!string.IsNullOrWhiteSpace(payload.MessageId))
+        {
+            payload = payload with { MessageId = Guid.NewGuid().ToString("N") };
+        }
+
         await using (operations!)
         {
             // Schedule the replacement before cancelling the original so a failure never leaves neither.
@@ -172,6 +178,7 @@ public sealed class ScheduledMessageManagementService : IScheduledMessageManagem
                 RecordId = Guid.NewGuid().ToString("N"),
                 ReplacementRecordId = null,
                 SequenceNumber = sequence,
+                MessageId = payload.MessageId,
                 ScheduledEnqueueTime = request.NewScheduledTime.Value,
                 CreatedAt = now,
                 UpdatedAt = now,

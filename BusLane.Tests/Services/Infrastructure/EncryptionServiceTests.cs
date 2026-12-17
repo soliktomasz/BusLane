@@ -219,29 +219,34 @@ public class EncryptionServiceTests : IDisposable
     }
 
     [Fact]
-    public void Decrypt_WithWrongLegacyEntropy_DoesNotPersistUnusableKey()
+    public void Decrypt_WithWrongLegacyEntropy_ReturnsNullAndStoresNoKey()
     {
-        // Arrange
-        var testDirectory = Directory.CreateTempSubdirectory("BusLane-EncryptionServiceTests-");
-        var keyPath = Path.Combine(testDirectory.FullName, "encryption.key");
+        // Act
+        var decrypted = _sut.Decrypt(LegacyCipherText);
 
-        try
-        {
-            var previousRelease = new EncryptionService(keyPath, "legacy-entropy-before-update");
-            var encrypted = previousRelease.Encrypt("secret");
-            File.Delete(keyPath);
-            var updatedRelease = new EncryptionService(keyPath, "legacy-entropy-after-update");
+        // Assert
+        decrypted.Should().BeNull();
+        _testDirectory.GetFiles().Should().BeEmpty();
+    }
 
-            // Act
-            var decrypted = updatedRelease.Decrypt(encrypted);
+    // Written by the release that derived its key from machine and user names
+    private const string LegacyCipherText =
+        "ENC:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8eSCCKn0OI7xBrxuwrvp0U";
 
-            // Assert
-            decrypted.Should().BeNull();
-            File.Exists(keyPath).Should().BeFalse();
-        }
-        finally
-        {
-            testDirectory.Delete(recursive: true);
-        }
+    [Fact]
+    public void Decrypt_WithTextFromOlderRelease_StillWorks()
+    {
+        var keyPath = Path.Combine(_testDirectory.FullName, "legacy.key");
+
+        new EncryptionService(keyPath, "fixture-legacy-entropy").Decrypt(LegacyCipherText).Should().Be("legacy secret");
+    }
+
+    [Fact]
+    public void Encrypt_OnNewInstall_CannotBeDecryptedByKnowingTheMachineAndUserNames()
+    {
+        var encrypted = _sut.Encrypt("secret");
+        var attacker = new EncryptionService(Path.Combine(_testDirectory.FullName, "attacker.key"), "test-legacy-entropy");
+
+        attacker.Decrypt(encrypted).Should().BeNull();
     }
 }

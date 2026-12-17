@@ -93,6 +93,7 @@ public class PreferencesService : IPreferencesService
         catch
         {
             // Use defaults if loading fails
+            AtomicFile.PreserveUnreadable(_preferencesPath);
         }
     }
 

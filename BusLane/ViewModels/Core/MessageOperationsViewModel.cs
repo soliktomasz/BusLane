@@ -11,6 +11,7 @@ using BusLane.Services.Infrastructure;
 using BusLane.Services.ServiceBus;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Serilog;
 
 /// <summary>
 /// Handles all message-related operations: loading, filtering, selection, bulk operations.
@@ -101,6 +102,11 @@ public partial class MessageOperationsViewModel : ViewModelBase
     private long _scopedKnownDeadLetterCount;
     private long? _nextFromSequenceNumber;
     private CancellationTokenSource? _messageFilterCts;
+    // The newest load or receive owns IsLoadingMessages. Results of an older one must be dropped,
+    // or messages of one entity appear under another.
+    private CancellationTokenSource? _activeLoad;
+    private LoadTarget? _activeLoadTarget;
+    private LoadTarget? _lockedMessagesTarget;
     private const int MessageFilterDebounceMilliseconds = 150;
 
     public bool HasSelectedMessages => SelectedMessages.Count > 0;
@@ -309,16 +315,49 @@ public partial class MessageOperationsViewModel : ViewModelBase
     [RelayCommand]
     public void ClearMessageSearch() => MessageSearchText = "";
 
+    private sealed record LoadTarget(string? EntityName, string? Subscription, bool DeadLetter, string? SessionId);
+
+    private LoadTarget GetCurrentTarget() =>
+        new(_getEntityName(), _getSubscriptionName(), _getShowDeadLetter(), ScopedSessionId);
+
+    private CancellationTokenSource BeginLoad(LoadTarget target, CancellationToken ct = default)
+    {
+        _activeLoad?.Cancel();
+        _activeLoad = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _activeLoadTarget = target;
+        IsLoadingMessages = true;
+        return _activeLoad;
+    }
+
+    private void EndLoad(CancellationTokenSource load)
+    {
+        if (_activeLoad == load)
+        {
+            CancelLoad();
+        }
+
+        load.Dispose();
+    }
+
+    private void CancelLoad()
+    {
+        var load = _activeLoad;
+        _activeLoad = null;
+        _activeLoadTarget = null;
+        load?.Cancel();
+        IsLoadingMessages = false;
+    }
+
     [RelayCommand]
     public async Task LoadMessagesAsync(CancellationToken ct = default)
     {
-        if (IsLoadingMessages)
+        var entityName = _getEntityName();
+        if (entityName == null) return;
+
+        if (IsLoadingMessages && _activeLoadTarget == GetCurrentTarget())
         {
             return;
         }
-
-        var entityName = _getEntityName();
-        if (entityName == null) return;
 
         var knownCount = IsSessionScoped
             ? (_getShowDeadLetter() ? _scopedKnownDeadLetterCount : _scopedKnownActiveCount)
@@ -341,10 +380,17 @@ public partial class MessageOperationsViewModel : ViewModelBase
             return;
         }
 
-        IsLoadingMessages = true;
+        var target = GetCurrentTarget();
+        var load = BeginLoad(target);
         LockedMessageValidationMessage = null;
         try
         {
+            if (IsSessionScoped)
+            {
+                // The old lease still holds this session's lock
+                await ReleaseLockedMessagesAsync();
+            }
+
             var messages = await operations.ReceiveMessagesAsync(
                 entityName,
                 _getSubscriptionName(),
@@ -352,8 +398,18 @@ public partial class MessageOperationsViewModel : ViewModelBase
                 _getShowDeadLetter(),
                 _getRequiresSession(),
                 ScopedSessionId);
-            ReplaceLockedMessages(messages);
+            if (_activeLoad != load)
+            {
+                await ReleaseLeasesAsync(messages);
+                return;
+            }
+
+            await ReplaceLockedMessagesAsync(messages, target);
             _setStatus($"Received {messages.Count} locked message(s)");
+        }
+        catch (Exception) when (_activeLoad != load)
+        {
+            // Another entity was selected meanwhile
         }
         catch (Exception ex)
         {
@@ -362,7 +418,7 @@ public partial class MessageOperationsViewModel : ViewModelBase
         }
         finally
         {
-            IsLoadingMessages = false;
+            EndLoad(load);
         }
     }
 
@@ -387,18 +443,35 @@ public partial class MessageOperationsViewModel : ViewModelBase
             return;
         }
 
-        IsLoadingMessages = true;
+        var target = GetCurrentTarget();
+        var load = BeginLoad(target);
         LockedMessageValidationMessage = null;
         try
         {
+            if (IsSessionScoped)
+            {
+                // The old lease still holds this session's lock
+                await ReleaseLockedMessagesAsync();
+            }
+
             var messages = await operations.ReceiveDeferredMessagesAsync(
                 entityName,
                 _getSubscriptionName(),
                 sequenceNumbers,
                 _getRequiresSession(),
                 ScopedSessionId);
-            ReplaceLockedMessages(messages);
+            if (_activeLoad != load)
+            {
+                await ReleaseLeasesAsync(messages);
+                return;
+            }
+
+            await ReplaceLockedMessagesAsync(messages, target);
             _setStatus($"Received {messages.Count} deferred message(s)");
+        }
+        catch (Exception) when (_activeLoad != load)
+        {
+            // Another entity was selected meanwhile
         }
         catch (Exception ex)
         {
@@ -407,7 +480,7 @@ public partial class MessageOperationsViewModel : ViewModelBase
         }
         finally
         {
-            IsLoadingMessages = false;
+            EndLoad(load);
         }
     }
 
@@ -529,17 +602,13 @@ public partial class MessageOperationsViewModel : ViewModelBase
         long knownTotalCount = 0,
         CancellationToken ct = default)
     {
-        if (IsLoadingMessages)
-        {
-            return;
-        }
-
         var operations = _getOperations();
         if (operations == null) return;
 
         var entityDisplay = GetEntityDisplayName();
 
-        IsLoadingMessages = true;
+        var target = new LoadTarget(entityName, subscription, deadLetter, ScopedSessionId);
+        var load = BeginLoad(target, ct);
         _setStatus("Loading messages...");
         _logSink.Log(new LogEntry(
             DateTime.UtcNow,
@@ -565,8 +634,18 @@ public partial class MessageOperationsViewModel : ViewModelBase
             SelectedMessage = null;
             _nextFromSequenceNumber = null;
 
+            if (LockedMessages.Count > 0 && _lockedMessagesTarget != target)
+            {
+                await ReleaseLockedMessagesAsync();
+            }
+
             // Load first page
-            var page1Result = await LoadPageAsync(1, null, ct);
+            var page1Result = await LoadPageAsync(1, null, load.Token);
+            if (_activeLoad != load)
+            {
+                return;
+            }
+
             var page1Messages = page1Result.Messages;
             _nextFromSequenceNumber = page1Result.NextFromSequenceNumber;
 
@@ -592,6 +671,10 @@ public partial class MessageOperationsViewModel : ViewModelBase
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
+        }
+        catch (Exception) when (_activeLoad != load)
+        {
+            // A newer load took over and reports its own status
         }
         catch (Azure.Messaging.ServiceBus.ServiceBusException sbEx) when (sbEx.Reason == Azure.Messaging.ServiceBus.ServiceBusFailureReason.MessagingEntityNotFound)
         {
@@ -628,26 +711,19 @@ public partial class MessageOperationsViewModel : ViewModelBase
         }
         finally
         {
-            IsLoadingMessages = false;
+            EndLoad(load);
         }
     }
 
     [RelayCommand(CanExecute = nameof(CanLoadNextPage))]
     private async Task LoadNextPageAsync()
     {
-        // Prevent concurrent execution - check and set flag immediately
-        if (IsLoadingMessages)
+        if (IsLoadingMessages || _getOperations() == null)
         {
             return;
         }
-        IsLoadingMessages = true;
 
-        var operations = _getOperations();
-        if (operations == null)
-        {
-            IsLoadingMessages = false;
-            return;
-        }
+        var load = BeginLoad(new LoadTarget(_currentEntityName, _currentSubscription, _currentDeadLetter, ScopedSessionId));
 
         _setStatus("Loading next page...");
 
@@ -668,7 +744,12 @@ public partial class MessageOperationsViewModel : ViewModelBase
 
             var fromSequenceNumber = _nextFromSequenceNumber;
 
-            var pageResult = await LoadPageAsync(nextPage, fromSequenceNumber);
+            var pageResult = await LoadPageAsync(nextPage, fromSequenceNumber, load.Token);
+            if (_activeLoad != load)
+            {
+                return;
+            }
+
             var pageMessages = pageResult.Messages;
 
             if (pageMessages.Any())
@@ -679,7 +760,12 @@ public partial class MessageOperationsViewModel : ViewModelBase
 
                 if (!gotNewMessages)
                 {
-                    var fallbackMessages = await LoadNextPageFromStartFallbackAsync(cachedSequenceNumbers);
+                    var fallbackMessages = await LoadNextPageFromStartFallbackAsync(cachedSequenceNumbers, load.Token);
+                    if (_activeLoad != load)
+                    {
+                        return;
+                    }
+
                     if (!fallbackMessages.Any())
                     {
                         Pagination.CanGoNext = false;
@@ -707,7 +793,12 @@ public partial class MessageOperationsViewModel : ViewModelBase
             }
             else
             {
-                var fallbackMessages = await LoadNextPageFromStartFallbackAsync(_pageCache.GetCachedSequenceNumbers());
+                var fallbackMessages = await LoadNextPageFromStartFallbackAsync(_pageCache.GetCachedSequenceNumbers(), load.Token);
+                if (_activeLoad != load)
+                {
+                    return;
+                }
+
                 if (fallbackMessages.Any())
                 {
                     _nextFromSequenceNumber = null;
@@ -723,6 +814,10 @@ public partial class MessageOperationsViewModel : ViewModelBase
                 _setStatus("No more messages");
             }
         }
+        catch (Exception) when (_activeLoad != load)
+        {
+            // A newer load took over and reports its own status
+        }
         catch (Exception ex)
         {
             _setStatus($"Error loading page: {ex.Message}");
@@ -735,7 +830,7 @@ public partial class MessageOperationsViewModel : ViewModelBase
         }
         finally
         {
-            IsLoadingMessages = false;
+            EndLoad(load);
         }
     }
 
@@ -851,7 +946,7 @@ public partial class MessageOperationsViewModel : ViewModelBase
         return currentPageMessageCount > 0;
     }
 
-    private async Task<IReadOnlyList<MessageInfo>> LoadNextPageFromStartFallbackAsync(HashSet<long> cachedSequenceNumbers)
+    private async Task<IReadOnlyList<MessageInfo>> LoadNextPageFromStartFallbackAsync(HashSet<long> cachedSequenceNumbers, CancellationToken ct)
     {
         var operations = _getOperations();
         if (operations == null)
@@ -868,7 +963,8 @@ public partial class MessageOperationsViewModel : ViewModelBase
             null,
             _currentDeadLetter,
             _currentRequiresSession,
-            ScopedSessionId);
+            ScopedSessionId,
+            ct);
 
         var ordered = SortDescending
             ? messages.OrderByDescending(m => m.EnqueuedTime)
@@ -920,9 +1016,35 @@ public partial class MessageOperationsViewModel : ViewModelBase
         ApplyMessageFilter();
     }
 
-    private void ReplaceLockedMessages(IReadOnlyList<ReceivedMessageInfo> messages)
+    private async Task ReleaseLockedMessagesAsync()
     {
+        var messages = LockedMessages.ToList();
         LockedMessages.Clear();
+        SelectedLockedMessage = null;
+        _lockedMessagesTarget = null;
+        await ReleaseLeasesAsync(messages);
+    }
+
+    private static async Task ReleaseLeasesAsync(IReadOnlyList<ReceivedMessageInfo> messages)
+    {
+        foreach (var lease in messages.Select(message => message.SessionReceiverLease).OfType<SessionReceiverLease>().Distinct())
+        {
+            try
+            {
+                await lease.DisposeAsync();
+            }
+            catch (Exception ex)
+            {
+                // The broker releases the lock by itself when it expires
+                Log.Debug(ex, "Failed to release a session lock");
+            }
+        }
+    }
+
+    private async Task ReplaceLockedMessagesAsync(IReadOnlyList<ReceivedMessageInfo> messages, LoadTarget target)
+    {
+        await ReleaseLockedMessagesAsync();
+        _lockedMessagesTarget = target;
         foreach (var message in messages)
         {
             LockedMessages.Add(message);
@@ -986,6 +1108,7 @@ public partial class MessageOperationsViewModel : ViewModelBase
     [RelayCommand]
     public void ClearSessionScope()
     {
+        CancelLoad();
         ScopedSessionId = null;
         _scopedKnownActiveCount = 0;
         _scopedKnownDeadLetterCount = 0;
@@ -1082,6 +1205,8 @@ public partial class MessageOperationsViewModel : ViewModelBase
         _messageFilterCts?.Dispose();
         _messageFilterCts = null;
 
+        CancelLoad();
+        _ = ReleaseLockedMessagesAsync();
         Messages.Clear();
         FilteredMessages.Clear();
         SelectedMessages.Clear();

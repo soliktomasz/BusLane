@@ -130,6 +130,28 @@ public class ScheduledMessageManagementServiceTests
     }
 
     [Fact]
+    public async Task RescheduleAsync_WithMessageId_UsesNewIdSoDuplicateDetectionKeepsTheReplacement()
+    {
+        var (sut, operations, store) = CreateSut();
+        store.LoadPayloadAsync(Arg.Any<ScheduledMessageIndexEntry>(), Arg.Any<CancellationToken>())
+            .Returns(new ScheduledMessagePayload(
+                "body", null, null, "original-id", null, null, null, null, null, null, null,
+                new Dictionary<string, ScheduledMessagePropertyValue>()));
+        string? sentId = null;
+        operations.ScheduleMessageAsync(default!, default!, default, default)
+            .ReturnsForAnyArgs(call => { sentId = call.ArgAt<string?>(6); return 99L; });
+
+        await sut.RescheduleAsync(new ScheduledMessageActionRequest(
+            CreateEntry(), true, true, DateTimeOffset.UtcNow.AddHours(2)));
+
+        sentId.Should().NotBeNullOrWhiteSpace().And.NotBe("original-id");
+        await store.Received(1).AddAsync(
+            Arg.Is<ScheduledMessageIndexEntry>(entry => entry.MessageId == sentId),
+            Arg.Is<ScheduledMessagePayload>(payload => payload.MessageId == sentId),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task ResolveAsync_MarksOnlyLocalResolution()
     {
         var (sut, operations, store) = CreateSut();

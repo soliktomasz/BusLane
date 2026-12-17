@@ -191,7 +191,7 @@ public class CorrelationExplorerViewModelTests
         delay.InvocationCount.Should().Be(1);
         sut.Timeline.Should().ContainSingle();
         delay.ReleaseLatest();
-        await WaitUntilAsync(() => sut.Timeline.Count == 2);
+        await WaitUntilAsync(() => sut.NewMessageCount == 1);
         sut.SelectedMessage!.MessageId.Should().Be("first");
         sut.NewMessageCount.Should().Be(1);
     }
@@ -231,12 +231,13 @@ public class CorrelationExplorerViewModelTests
         // Act
         catalog.Add(CreateMessage("second", 2));
         delay.ReleaseLatest();
-        await WaitUntilAsync(() => sut.Timeline.Count == 2);
+        await WaitUntilAsync(() => sut.NewMessageCount == 1);
         catalog.Add(CreateMessage("third", 3));
         delay.ReleaseLatest();
-        await WaitUntilAsync(() => sut.Timeline.Count == 3);
+        await WaitUntilAsync(() => sut.NewMessageCount == 2);
 
         // Assert
+        sut.Timeline.Should().HaveCount(3);
         sut.NewMessageCount.Should().Be(2);
     }
 
@@ -273,7 +274,7 @@ public class CorrelationExplorerViewModelTests
         await sut.RefreshAsync();
         catalog.Add(CreateMessage("second", 2));
         delay.ReleaseLatest();
-        await WaitUntilAsync(() => sut.Timeline.Count == 2);
+        await WaitUntilAsync(() => sut.NewMessageCount == 1);
 
         // Act
         sut.SelectedMessage = sut.Timeline[^1];

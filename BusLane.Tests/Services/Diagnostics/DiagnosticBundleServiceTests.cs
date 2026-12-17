@@ -5,7 +5,6 @@ using System.Text.Json;
 using BusLane.Models;
 using BusLane.Models.Logging;
 using BusLane.Services.Abstractions;
-using BusLane.Services.Dashboard;
 using BusLane.Services.Diagnostics;
 using BusLane.Services.Infrastructure;
 using BusLane.Services.Monitoring;
@@ -31,13 +30,17 @@ public class DiagnosticBundleServiceTests : IDisposable
         preferences.OpenTabsJson.Returns("[]");
 
         var alertService = Substitute.For<IAlertService>();
-        alertService.Rules.Returns([]);
+        alertService.Rules.Returns(
+        [
+            new AlertRule("rule-1", "Dead letters", AlertType.DeadLetterThreshold, AlertSeverity.Warning, 1,
+                DeliveryTargets: [new AlertDeliveryTarget(AlertDeliveryChannelType.Webhook, "https://hooks.example.com/webhook-token")])
+        ]);
         alertService.ActiveAlerts.Returns([]);
-        alertService.History.Returns([]);
-
-        var dashboardPersistence = Substitute.For<IDashboardPersistenceService>();
-        dashboardPersistence.Load().Returns(new DashboardConfiguration());
-        dashboardPersistence.GetPresets().Returns([]);
+        alertService.History.Returns(
+        [
+            new AlertHistoryEntry("1", "rule-1", "Dead letters", "orders", "Queue", 1, DateTimeOffset.UtcNow,
+                AlertHistoryStatus.Delivered, Details: "Webhook delivered to https://hooks.example.com/webhook-token")
+        ]);
 
         var connectionStorage = Substitute.For<IConnectionStorageService>();
         connectionStorage.GetConnectionsAsync().Returns(
@@ -59,18 +62,23 @@ public class DiagnosticBundleServiceTests : IDisposable
             logSink,
             preferences,
             alertService,
-            dashboardPersistence,
             connectionStorage,
             versionService,
             _bundleDirectory);
 
         // Act
-        var bundlePath = await sut.ExportAsync(includeMessageBodies: false, CancellationToken.None);
+        var bundlePath = await sut.ExportAsync(CancellationToken.None);
 
         // Assert
         File.Exists(bundlePath).Should().BeTrue();
 
         using var archive = ZipFile.OpenRead(bundlePath);
+        foreach (var entry in archive.Entries)
+        {
+            using var entryReader = new StreamReader(entry.Open());
+            (await entryReader.ReadToEndAsync()).Should().NotContain("webhook-token", entry.FullName);
+        }
+
         var manifestEntry = archive.GetEntry("manifest.json");
         manifestEntry.Should().NotBeNull();
 
@@ -106,10 +114,6 @@ public class DiagnosticBundleServiceTests : IDisposable
         alertService.ActiveAlerts.Returns([]);
         alertService.History.Returns([]);
 
-        var dashboardPersistence = Substitute.For<IDashboardPersistenceService>();
-        dashboardPersistence.Load().Returns(new DashboardConfiguration());
-        dashboardPersistence.GetPresets().Returns([]);
-
         var connectionStorage = Substitute.For<IConnectionStorageService>();
         connectionStorage.GetConnectionsAsync().Returns(Task.FromResult<IEnumerable<SavedConnection>>([]));
 
@@ -120,7 +124,6 @@ public class DiagnosticBundleServiceTests : IDisposable
             logSink,
             preferences,
             alertService,
-            dashboardPersistence,
             connectionStorage,
             versionService,
             _bundleDirectory);
@@ -129,7 +132,7 @@ public class DiagnosticBundleServiceTests : IDisposable
         cts.Cancel();
 
         // Act
-        var act = () => sut.ExportAsync(includeMessageBodies: false, cts.Token);
+        var act = () => sut.ExportAsync(cts.Token);
 
         // Assert
         await act.Should().ThrowAsync<OperationCanceledException>();

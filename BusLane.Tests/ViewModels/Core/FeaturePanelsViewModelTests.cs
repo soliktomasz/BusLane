@@ -166,7 +166,6 @@ public class FeaturePanelsViewModelTests
             () => Substitute.For<IServiceBusOperations>(),
             () => [],
             () => [],
-            () => [],
             () => selectedQueue,
             () => null,
             _ => { },

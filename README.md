@@ -30,7 +30,7 @@ A cross-platform Azure Service Bus management tool built with Avalonia UI and .N
 - **Scheduled-message console** - Search, clone, cancel, reschedule, refresh, and locally resolve messages scheduled through BusLane
 - **Namespace topology tools** - Export, dry-run compare, and non-destructive import/clone of queues, topics, subscriptions, and rules
 - **Live monitoring** - Real-time message streaming, charts, and configurable alerts
-- **Secure storage** - AES-256 encrypted connection strings with machine-specific keys
+- **Secure storage** - AES-256 encrypted connection strings with a random per-user key
 - **Optional app lock** - Launch-time password gate with recovery code support and optional Touch ID or Windows Hello unlock shortcuts when supported
 
 ## Installation

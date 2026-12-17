@@ -8,7 +8,6 @@ using BusLane.Models;
 using BusLane.Models.Diagnostics;
 using BusLane.Models.Logging;
 using BusLane.Services.Abstractions;
-using BusLane.Services.Dashboard;
 using BusLane.Services.Infrastructure;
 using BusLane.Services.Monitoring;
 using BusLane.Services.Storage;
@@ -31,7 +30,6 @@ public class DiagnosticBundleService : IDiagnosticBundleService
     private readonly ILogSink _logSink;
     private readonly IPreferencesService _preferencesService;
     private readonly IAlertService _alertService;
-    private readonly IDashboardPersistenceService _dashboardPersistenceService;
     private readonly IConnectionStorageService _connectionStorageService;
     private readonly IVersionService _versionService;
     private readonly string _bundleDirectory;
@@ -40,7 +38,6 @@ public class DiagnosticBundleService : IDiagnosticBundleService
         ILogSink logSink,
         IPreferencesService preferencesService,
         IAlertService alertService,
-        IDashboardPersistenceService dashboardPersistenceService,
         IConnectionStorageService connectionStorageService,
         IVersionService versionService,
         string? bundleDirectory = null)
@@ -48,13 +45,12 @@ public class DiagnosticBundleService : IDiagnosticBundleService
         _logSink = logSink;
         _preferencesService = preferencesService;
         _alertService = alertService;
-        _dashboardPersistenceService = dashboardPersistenceService;
         _connectionStorageService = connectionStorageService;
         _versionService = versionService;
         _bundleDirectory = bundleDirectory ?? AppPaths.DiagnosticBundles;
     }
 
-    public async Task<string> ExportAsync(bool includeMessageBodies = false, CancellationToken ct = default)
+    public async Task<string> ExportAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -62,7 +58,16 @@ public class DiagnosticBundleService : IDiagnosticBundleService
         var bundlePath = Path.Combine(_bundleDirectory, $"buslane-diagnostics-{DateTime.UtcNow:yyyyMMdd-HHmmss}.zip");
         var preferencesSnapshot = BuildPreferencesSnapshot();
         var connectionsSnapshot = await BuildConnectionsSnapshotAsync(ct);
-        var alertsHistory = _alertService.History;
+        // Webhook addresses often contain a secret token, and delivery details repeat them
+        var alertRules = _alertService.Rules
+            .Select(rule => rule with
+            {
+                DeliveryTargets = rule.DeliveryTargets?.Select(target => target with { Target = "<redacted>" }).ToList()
+            })
+            .ToList();
+        var alertsHistory = _alertService.History
+            .Select(entry => entry with { Details = entry.Details == null ? null : "<redacted>" })
+            .ToList();
         var logSnapshot = BuildLogSnapshot();
 
         var manifest = new DiagnosticBundleManifest(
@@ -79,12 +84,7 @@ public class DiagnosticBundleService : IDiagnosticBundleService
         using var archive = ZipFile.Open(bundlePath, ZipArchiveMode.Create);
         WriteJsonEntry(archive, "manifest.json", manifest, ct);
         WriteJsonEntry(archive, "preferences.json", preferencesSnapshot, ct);
-        WriteJsonEntry(archive, "alerts.json", new { rules = _alertService.Rules, history = alertsHistory }, ct);
-        WriteJsonEntry(archive, "dashboard.json", new
-        {
-            current = _dashboardPersistenceService.Load(),
-            presets = _dashboardPersistenceService.GetPresets()
-        }, ct);
+        WriteJsonEntry(archive, "alerts.json", new { rules = alertRules, history = alertsHistory }, ct);
         WriteJsonEntry(archive, "logs.json", logSnapshot, ct);
 
         return bundlePath;

@@ -1,5 +1,8 @@
 namespace BusLane.Models;
 
+using System.Text;
+using Azure.Core.Amqp;
+
 public record MessageInfo(
     string MessageId,
     string? CorrelationId,
@@ -29,6 +32,14 @@ public record MessageInfo(
 {
     // Original bytes, so resend does not round-trip non-UTF-8 bodies through Body (a string).
     public BinaryData? RawBody { get; init; }
+
+    // Set instead of RawBody for AMQP value/sequence bodies (JMS clients), so resend keeps the body type.
+    public AmqpMessageBody? NonDataBody { get; init; }
+
+    // False when Body cannot be turned back into what was received, so sending the text would change the message.
+    public bool IsBodyIntact =>
+        NonDataBody == null &&
+        (RawBody == null || Encoding.UTF8.GetBytes(Body).AsSpan().SequenceEqual(RawBody.ToMemory().Span));
 
     // Pre-computed truncated body preview for efficient list rendering
     // Limit to ~200 chars to avoid performance issues with large message bodies

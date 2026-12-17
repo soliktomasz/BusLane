@@ -361,7 +361,7 @@ public class MessageBulkOperationsViewModelTests
     }
 
     [Fact]
-    public async Task ExecuteResubmitDeadLettersDetailedAsync_WithSessionMessage_PassesSessionRequirement()
+    public async Task ExecuteResubmitDeadLettersDetailedAsync_WithSessionMessage_ResubmitsFromDeadLetterQueue()
     {
         // Arrange
         var operations = Substitute.For<IServiceBusOperations>();
@@ -370,7 +370,6 @@ public class MessageBulkOperationsViewModelTests
                 null,
                 Arg.Any<IEnumerable<MessageInfo>>(),
                 progress: Arg.Any<IProgress<BulkOperationProgress>?>(),
-                requiresSession: true,
                 ct: Arg.Any<CancellationToken>())
             .Returns(new BulkOperationExecutionResult(
                 BulkOperationType.ResubmitDeadLetter,
@@ -404,8 +403,34 @@ public class MessageBulkOperationsViewModelTests
             null,
             Arg.Any<IEnumerable<MessageInfo>>(),
             progress: Arg.Any<IProgress<BulkOperationProgress>?>(),
-            requiresSession: true,
             ct: Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeleteSelected_OnNonSessionEntity_WarnsOnlyForActiveQueueAndDoesNotAskForSession(bool deadLetter)
+    {
+        // Arrange - a plain queue can still hold messages that carry a session ID
+        var operations = Substitute.For<IServiceBusOperations>();
+        var navigation = new NavigationState
+        {
+            SelectedQueue = CreateQueueInfo("orders"),
+            SelectedEntity = CreateQueueInfo("orders"),
+            ShowDeadLetter = deadLetter
+        };
+        var sut = new MessageBulkOperationsViewModel(
+            () => operations, () => navigation, Substitute.For<IPreferencesService>(), Substitute.For<ILogSink>(), _ => { });
+        ObservableCollection<MessageInfo> selected = [CreateMessage("msg-1", 101, "session-a")];
+
+        // Act
+        var confirmation = sut.GetBulkDeleteConfirmationMessage(selected);
+        await sut.ExecuteBulkDeleteDetailedAsync(selected);
+
+        // Assert
+        confirmation.Contains("delivery count").Should().Be(!deadLetter);
+        await operations.ReceivedWithAnyArgs(1).DeleteMessagesDetailedAsync(default!, default, default!);
+        operations.ReceivedCalls().Single().GetArguments()[5].Should().Be(false);
     }
 
     [Fact]

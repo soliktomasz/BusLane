@@ -186,24 +186,6 @@ public class ScheduledMessageStoreTests
         }
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData(" ")]
-    public async Task RemoveAsync_WithBlankEntityName_Throws(string? entityName)
-    {
-        // Arrange
-        var path = Path.Combine(Path.GetTempPath(), $"buslane-scheduled-{Guid.NewGuid():N}.json");
-        var sut = new ScheduledMessageStore(path);
-
-        // Act
-        var act = () => sut.RemoveAsync(entityName!, 42);
-
-        // Assert
-        await act.Should().ThrowAsync<ArgumentException>()
-            .WithParameterName("entityName");
-    }
-
     [Fact]
     public async Task AddAsync_CreatesStoreFileWithOwnerOnlyPermissionsOnUnix()
     {

@@ -268,4 +268,27 @@ public class ConnectionStorageServiceTests : IDisposable
             Environment = ConnectionEnvironment.None
         };
     }
+
+    [Fact]
+    public async Task GetConnectionsAsync_WithTextFromOlderRelease_ReencryptsTheFile()
+    {
+        var directory = Directory.CreateTempSubdirectory("BusLane-ConnectionStorageServiceTests-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "connections.json");
+            File.WriteAllText(path, $$"""[{"id":"1","name":"Prod","encryptedConnectionString":"ENC:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8eSCCKn0OI7xBrxuwrvp0U","type":0}]""");
+            var encryption = new EncryptionService(Path.Combine(directory.FullName, "encryption.key"), "fixture-legacy-entropy");
+
+            (await new ConnectionStorageService(encryption, path).GetConnectionsAsync())
+                .Single().ConnectionString.Should().Be("legacy secret");
+
+            File.ReadAllText(path).Should().NotContain("ENC:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8eSCCKn0OI7xBrxuwrvp0U");
+            (await new ConnectionStorageService(encryption, path).GetConnectionsAsync())
+                .Single().ConnectionString.Should().Be("legacy secret");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
 }

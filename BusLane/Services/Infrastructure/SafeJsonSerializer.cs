@@ -64,28 +64,6 @@ public static class SafeJsonSerializer
     }
 
     /// <summary>
-    /// Deserializes the JSON string to the specified value type with security constraints.
-    /// </summary>
-    /// <typeparam name="T">The value type to deserialize to.</typeparam>
-    /// <param name="json">The JSON string to deserialize.</param>
-    /// <param name="options">Optional custom deserialization options.</param>
-    /// <returns>The deserialized value, or default if the input is null or empty.</returns>
-    /// <exception cref="ArgumentException">Thrown when the JSON exceeds the maximum document size.</exception>
-    /// <exception cref="JsonException">Thrown when deserialization fails.</exception>
-    public static T? DeserializeValue<T>(string json, JsonSerializerOptions? options = null) where T : struct
-    {
-        if (string.IsNullOrEmpty(json))
-        {
-            return null;
-        }
-
-        ValidateDocumentSize(json);
-
-        var deserializeOptions = options ?? SecureDeserializeOptions;
-        return JsonSerializer.Deserialize<T>(json, deserializeOptions);
-    }
-
-    /// <summary>
     /// Deserializes the JSON string to a list of the specified type with security constraints.
     /// </summary>
     /// <typeparam name="T">The type of elements in the list. Must be a class.</typeparam>

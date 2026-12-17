@@ -1,5 +1,6 @@
 namespace BusLane.Tests.ViewModels.Core;
 
+using Azure.Messaging.ServiceBus;
 using BusLane.Models;
 using BusLane.Models.Logging;
 using BusLane.Services.Abstractions;
@@ -762,6 +763,98 @@ public class MessageOperationsViewModelTests
         sut.Pagination.CurrentPage.Should().Be(pagesToLoad);
         sut.Messages.Should().HaveCount(pageSize);
         sut.Messages[0].SequenceNumber.Should().Be(501);
+    }
+
+    [Fact]
+    public async Task LoadMessagesAsync_WhenEntityChangesDuringLoad_ShowsOnlyTheNewEntity()
+    {
+        // Arrange - queue A answers only after queue B has been selected and loaded
+        var releaseA = new TaskCompletionSource<IEnumerable<MessageInfo>>();
+        var operations = Substitute.For<IServiceBusOperations>();
+        operations.PeekMessagesAsync("queue-a", null, 25, null, false, false, null, Arg.Any<CancellationToken>())
+            .Returns(releaseA.Task);
+        operations.PeekMessagesAsync("queue-b", null, 25, null, false, false, null, Arg.Any<CancellationToken>())
+            .Returns([CreateMessage("from-b", 1, DateTimeOffset.UtcNow)]);
+        var selected = "queue-a";
+        var sut = CreateSut(operations, () => selected, () => null, () => false, () => false);
+
+        // Act
+        var loadA = sut.LoadMessagesAsync();
+        selected = "queue-b";
+        await sut.LoadMessagesAsync();
+        releaseA.SetResult([CreateMessage("from-a", 1, DateTimeOffset.UtcNow)]);
+        await loadA;
+
+        // Assert
+        sut.Messages.Should().ContainSingle().Which.MessageId.Should().Be("from-b");
+        sut.IsLoadingMessages.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LoadMessagesAsync_WhenSameEntityIsAlreadyLoading_DoesNotLoadTwice()
+    {
+        var release = new TaskCompletionSource<IEnumerable<MessageInfo>>();
+        var operations = Substitute.For<IServiceBusOperations>();
+        operations.PeekMessagesAsync(default!, default, default, default, default).ReturnsForAnyArgs(release.Task);
+        var sut = CreateSut(operations, () => "orders", () => null, () => false, () => false);
+
+        var first = sut.LoadMessagesAsync();
+        await sut.LoadMessagesAsync();
+        release.SetResult([]);
+        await first;
+
+        await operations.ReceivedWithAnyArgs(1).PeekMessagesAsync(default!, default, default, default, default);
+    }
+
+    [Fact]
+    public async Task LockedMessages_AreReleasedWhenAnotherEntityIsLoadedButNotOnRefresh()
+    {
+        // Arrange
+        var receiver = new DisposableReceiver();
+        var received = CreateReceivedMessage("msg-1", 10) with { SessionReceiverLease = new SessionReceiverLease(receiver, 1) };
+        var operations = Substitute.For<IServiceBusOperations>();
+        operations.ReceiveMessagesAsync("queue-a", null, 25, false, false, null, Arg.Any<CancellationToken>()).Returns([received]);
+        var selected = "queue-a";
+        var sut = CreateSut(operations, () => selected, () => null, () => false, () => false);
+        await sut.ReceiveLockedMessagesAsync();
+
+        // Act and assert
+        await sut.LoadMessagesAsync();
+        sut.LockedMessages.Should().ContainSingle();
+        receiver.IsDisposed.Should().BeFalse();
+
+        selected = "queue-b";
+        await sut.LoadMessagesAsync();
+        sut.LockedMessages.Should().BeEmpty();
+        sut.SelectedLockedMessage.Should().BeNull();
+        receiver.IsDisposed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ReceiveLockedMessagesAsync_WhenSameEntityIsRefreshedMeanwhile_KeepsReceivedMessages()
+    {
+        var release = new TaskCompletionSource<IReadOnlyList<ReceivedMessageInfo>>();
+        var operations = Substitute.For<IServiceBusOperations>();
+        operations.ReceiveMessagesAsync("orders", null, 25, false, false, null, Arg.Any<CancellationToken>()).Returns(release.Task);
+        var sut = CreateSut(operations, () => "orders", () => null, () => false, () => false);
+
+        var receive = sut.ReceiveLockedMessagesAsync();
+        await sut.LoadMessagesAsync();
+        release.SetResult([CreateReceivedMessage("msg-1", 10)]);
+        await receive;
+
+        sut.LockedMessages.Should().ContainSingle();
+    }
+
+    private sealed class DisposableReceiver : ServiceBusReceiver
+    {
+        public bool IsDisposed { get; private set; }
+
+        public override ValueTask DisposeAsync()
+        {
+            IsDisposed = true;
+            return ValueTask.CompletedTask;
+        }
     }
 
     private static MessageInfo CreateMessage(string messageId, long sequenceNumber, DateTimeOffset enqueuedTime)

@@ -21,6 +21,25 @@ public class PreferencesServiceTests : IDisposable
     }
 
     [Fact]
+    public void Load_WhenFileIsDamaged_KeepsACopyOfIt()
+    {
+        var directory = Directory.CreateTempSubdirectory("BusLane-PreferencesServiceTests-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "preferences.json");
+            File.WriteAllText(path, "{damaged");
+
+            new PreferencesService(path).Save();
+
+            File.ReadAllText(directory.GetFiles("preferences.json.*.bak").Single().FullName).Should().Be("{damaged");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void Save_WithTelemetryEnabled_IsSeenByStartupTelemetryCheck()
     {
         // Arrange

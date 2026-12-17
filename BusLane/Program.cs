@@ -151,7 +151,6 @@ class Program
 
         // Monitoring services for Live Stream, Charts, and Alerts
         services.AddSingleton<ILiveStreamService, LiveStreamService>();
-        services.AddSingleton<IMetricsHistoryStore, MetricsHistoryStore>();
         services.AddSingleton<INamespaceInboxScoringService, NamespaceInboxScoringService>();
         services.AddSingleton<INamespaceInboxReviewStore, NamespaceInboxReviewStore>();
         services.AddSingleton<INotificationChannel, WebhookNotificationChannel>();
@@ -164,9 +163,6 @@ class Program
         // Update services
         services.AddSingleton<IVelopackUpdateManager, VelopackUpdateManager>();
         services.AddSingleton<IUpdateService, UpdateService>();
-
-        // Dashboard services
-        services.AddSingleton<IDashboardPersistenceService, DashboardPersistenceService>();
 
         // Add dashboard services
         services.AddSingleton<IDashboardRefreshService, DashboardRefreshService>();

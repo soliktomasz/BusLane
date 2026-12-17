@@ -279,6 +279,7 @@ public interface IServiceBusOperations : IAsyncDisposable
         string entityName,
         string? subscription,
         bool deadLetter,
+        bool requiresSession = false,
         CancellationToken ct = default);
 
     Task<BulkOperationPreview> PreviewPurgeMessagesAsync(
@@ -292,6 +293,7 @@ public interface IServiceBusOperations : IAsyncDisposable
         string? subscription,
         bool deadLetter,
         IProgress<BulkOperationProgress>? progress = null,
+        bool requiresSession = false,
         CancellationToken ct = default);
 
     Task<BulkOperationExecutionResult> DeleteMessagesDetailedAsync(
@@ -314,7 +316,6 @@ public interface IServiceBusOperations : IAsyncDisposable
         string? subscription,
         IEnumerable<MessageInfo> messages,
         IProgress<BulkOperationProgress>? progress = null,
-        bool requiresSession = false,
         CancellationToken ct = default);
 
     Task<ConnectionHealthReport> CheckConnectionHealthAsync(CancellationToken ct = default);

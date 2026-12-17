@@ -27,7 +27,11 @@ public sealed record CorrelationMessage(
     string? ReplyTo = null,
     string? ReplyToSessionId = null,
     string? PartitionKey = null,
-    TimeSpan? TimeToLive = null);
+    TimeSpan? TimeToLive = null)
+{
+    /// <summary>False when Body is shortened or not the original text, so it must not be replayed as is.</summary>
+    public bool IsBodyIntact { get; init; } = true;
+}
 
 public sealed record CorrelationGroup(
     string Key,

@@ -140,6 +140,19 @@ public class UpdateServiceTests
     }
 
     [Fact]
+    public void SkipVersionAndRemindLater_WhenAutomaticChecksAreOff_LeaveThemOff()
+    {
+        var _sut = CreateSut();
+        _preferencesService.AutoCheckForUpdates = false;
+
+        _sut.SkipVersion("1.0.0");
+        _preferencesService.AutoCheckForUpdates.Should().BeFalse();
+
+        _sut.RemindLater(TimeSpan.FromDays(3));
+        _preferencesService.AutoCheckForUpdates.Should().BeFalse();
+    }
+
+    [Fact]
     public void SkipVersion_SetsStatusToIdleAndSavesPreference()
     {
         // Arrange

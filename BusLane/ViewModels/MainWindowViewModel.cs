@@ -38,7 +38,6 @@ public enum ConnectionMode
 /// </summary>
 public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDisposable
 {
-    private static readonly TimeSpan NamespaceNavigationLoadWaitTimeout = TimeSpan.FromSeconds(1);
     private bool _disposed;
 
     // Services (injected)
@@ -545,7 +544,6 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
             () => ActiveTab?.Operations ?? _operations,
             () => CurrentNavigation.Queues,
             () => CurrentNavigation.Topics,
-            () => CurrentNavigation.TopicSubscriptions,
             () => CurrentNavigation.SelectedQueue,
             () => CurrentNavigation.SelectedSubscription,
             msg => StatusMessage = msg,
@@ -733,6 +731,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
     private async Task PollAlertsAsync()
     {
         var operations = ActiveTab?.Operations;
+        var namespaceEndpoint = GetScheduledMessageConnectionContext()?.NamespaceEndpoint;
         if (_disposed || operations == null || !_alertService.Rules.Any(rule => rule.IsEnabled))
         {
             return;
@@ -752,7 +751,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
                 subscriptions.AddRange(await operations.GetSubscriptionsAsync(topic.Name));
             }
 
-            await _alertService.EvaluateAlertsAsync(queues, subscriptions);
+            await _alertService.EvaluateAlertsAsync(queues, subscriptions, namespaceEndpoint);
         }
         finally
         {
@@ -989,7 +988,10 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         {
             try
             {
-                await _alertService.EvaluateAlertsAsync(ActiveTab.Navigation.Queues, ActiveTab.Navigation.TopicSubscriptions);
+                await _alertService.EvaluateAlertsAsync(
+                    ActiveTab.Navigation.Queues,
+                    ActiveTab.Navigation.TopicSubscriptions,
+                    GetScheduledMessageConnectionContext()?.NamespaceEndpoint);
             }
             catch (Exception ex)
             {
@@ -1043,7 +1045,11 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
                 CurrentNavigation.TopicSubscriptions.Add(sub);
 
             StatusMessage = $"{CurrentNavigation.TopicSubscriptions.Count} subscription(s)";
-            await _alertService.EvaluateAlertsAsync(CurrentNavigation.Queues, CurrentNavigation.TopicSubscriptions);
+            // Only the subscriptions are fresh here; old queue counts could repeat an alert
+            await _alertService.EvaluateAlertsAsync(
+                [],
+                CurrentNavigation.TopicSubscriptions,
+                GetScheduledMessageConnectionContext()?.NamespaceEndpoint);
         }
         catch (Exception ex)
         {
@@ -1543,23 +1549,6 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         }
         else
         {
-            var waitDeadline = DateTimeOffset.UtcNow + NamespaceNavigationLoadWaitTimeout;
-            while (tab.MessageOps.IsLoadingMessages && DateTimeOffset.UtcNow < waitDeadline)
-            {
-                await Task.Delay(10, ct);
-            }
-
-            if (!IsCurrentNamespaceNavigation(tab, generation))
-            {
-                return false;
-            }
-
-            if (tab.MessageOps.IsLoadingMessages)
-            {
-                tab.StatusMessage = "Timed out waiting for the current message load to finish.";
-                return false;
-            }
-
             await tab.MessageOps.LoadMessagesAsync(ct);
         }
 
@@ -1693,12 +1682,12 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
 
         try
         {
-            var properties = msg.Properties.ToDictionary(p => p.Key, p => p.Value);
-
-            await operations.SendMessageAsync(
-                entityName, msg.Body, properties,
-                msg.ContentType, msg.CorrelationId, null, msg.SessionId, msg.Subject,
-                msg.To, msg.ReplyTo, msg.ReplyToSessionId, msg.PartitionKey, msg.TimeToLive, null);
+            var result = await operations.ResendMessagesDetailedAsync(entityName, [msg]);
+            if (result.SucceededCount == 0)
+            {
+                StatusMessage = $"Error resending message: {result.ClassifiedFailures.FirstOrDefault()?.Reason ?? result.FinalSummary}";
+                return;
+            }
 
             StatusMessage = "Message resent successfully";
             await CurrentMessageOps.LoadMessagesAsync();
@@ -1722,6 +1711,12 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
 
         var entityName = CurrentNavigation.CurrentEntityName;
         if (entityName == null) return;
+
+        if (!msg.IsBodyIntact)
+        {
+            StatusMessage = "This message has a body that is not plain text, so it cannot be edited. Use Resend to send it unchanged.";
+            return;
+        }
 
         SendMessageViewModel = new SendMessageViewModel(
             operations,
@@ -2449,9 +2444,6 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
 
     [RelayCommand]
     private async Task StartLiveStreamForSelectedEntity() => await FeaturePanels.StartLiveStreamForSelectedEntity();
-
-    [RelayCommand]
-    private async Task EvaluateAlerts() => await FeaturePanels.EvaluateAlerts();
 
     #endregion
 

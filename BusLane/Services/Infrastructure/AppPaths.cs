@@ -115,7 +115,7 @@ internal static class AppPaths
     public static string Connections => Path.Combine(AppDataFolder, "connections.json");
 
     /// <summary>
-    /// Path to the persisted connection-encryption master key.
+    /// Path to the encryption key of older releases. The random key in use now is stored next to it as encryption.v2.key.
     /// </summary>
     public static string EncryptionKey => Path.Combine(AppDataFolder, "encryption.key");
 
@@ -123,16 +123,6 @@ internal static class AppPaths
     /// Path to the persisted app lock file.
     /// </summary>
     public static string AppLock => Path.Combine(AppDataFolder, "app-lock.json");
-
-    /// <summary>
-    /// Path to the dashboard configuration file.
-    /// </summary>
-    public static string DashboardConfig => Path.Combine(AppDataFolder, "dashboard.json");
-
-    /// <summary>
-    /// Path to the persisted metric history file.
-    /// </summary>
-    public static string MetricsHistory => Path.Combine(AppDataFolder, "metrics-history.json");
 
     /// <summary>
     /// Path to the alert history file.
