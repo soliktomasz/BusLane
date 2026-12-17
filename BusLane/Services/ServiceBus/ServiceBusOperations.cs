@@ -1728,10 +1728,9 @@ internal static class ServiceBusOperations
             if (requiresSession && !deadLetter)
             {
                 await DrainSessionsAsync();
-                if (!ct.IsCancellationRequested &&
-                    await HasMessagesFromBeforeAsync(client, entityName, subscription, purgeStart, ct))
+                if (!ct.IsCancellationRequested)
                 {
-                    problem = "Some sessions are in use elsewhere and still have messages";
+                    problem = await FindLeftoverProblemAsync(client, entityName, subscription, purgeStart, ct);
                 }
             }
             else
@@ -1762,8 +1761,11 @@ internal static class ServiceBusOperations
             CompletionStatus: status);
     }
 
-    /// <summary>Peeks at the oldest messages, which also shows messages in sessions locked by another receiver.</summary>
-    private static async Task<bool> HasMessagesFromBeforeAsync(
+    /// <summary>
+    /// Peeks at the oldest messages, which also shows messages in sessions locked by another receiver.
+    /// Returns null when nothing from before the cutoff is left.
+    /// </summary>
+    private static async Task<string?> FindLeftoverProblemAsync(
         ServiceBusClient client,
         string entityName,
         string? subscription,
@@ -1774,12 +1776,14 @@ internal static class ServiceBusOperations
         try
         {
             var oldest = await receiver.PeekMessagesAsync(PurgeBatchSize, 0, ct);
-            return oldest.Any(message => message.EnqueuedTime < cutoff && message.State == ServiceBusMessageState.Active);
+            return oldest.Any(message => message.EnqueuedTime < cutoff && message.State == ServiceBusMessageState.Active)
+                ? "Some sessions still have messages, they may be in use elsewhere"
+                : null;
         }
         catch (ServiceBusException ex)
         {
             Log.Warning(ex, "Could not check {EntityName} for messages left after the purge", entityName);
-            return false;
+            return "Could not check whether messages are left";
         }
     }
 

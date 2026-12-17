@@ -632,7 +632,8 @@ public class ServiceBusOperationsTests
     {
         var client = new SessionQueueClient([SessionMessage(1, "session-a", isNew: true), SessionMessage(2, "session-b")])
         {
-            ExpireOnce = "session-a"
+            ExpiringSession = "session-a",
+            Expirations = 1
         };
 
         var result = await ServiceBusOperations.PurgeMessagesDetailedAsync(
@@ -656,6 +657,39 @@ public class ServiceBusOperationsTests
         result.SucceededCount.Should().Be(1);
         result.Status.Should().Be(BulkOperationCompletionStatus.PartialFailure);
         result.FinalSummary.Should().Contain("sessions");
+    }
+
+    [Fact]
+    public async Task PurgeMessagesDetailedAsync_WhenAHeldSessionKeepsComingBack_StopsAndReportsPartialResult()
+    {
+        var client = new SessionQueueClient([SessionMessage(1, "session-a", isNew: true), SessionMessage(2, "session-b")])
+        {
+            ExpiringSession = "session-a",
+            Expirations = int.MaxValue
+        };
+
+        var result = await ServiceBusOperations.PurgeMessagesDetailedAsync(
+            client, "orders", null, deadLetter: false, requiresSession: true);
+
+        result.SucceededCount.Should().Be(0);
+        result.Status.Should().Be(BulkOperationCompletionStatus.PartialFailure);
+        client.LockedSessions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PurgeMessagesDetailedAsync_WhenTheFinalCheckFails_DoesNotReportSuccess()
+    {
+        var client = new SessionQueueClient([SessionMessage(1, "session-a")])
+        {
+            PeekFailure = new ServiceBusException("peek failed", ServiceBusFailureReason.ServiceTimeout)
+        };
+
+        var result = await ServiceBusOperations.PurgeMessagesDetailedAsync(
+            client, "orders", null, deadLetter: false, requiresSession: true);
+
+        result.SucceededCount.Should().Be(1);
+        result.Status.Should().Be(BulkOperationCompletionStatus.PartialFailure);
+        result.FinalSummary.Should().Contain("Could not check");
     }
 
     [Fact]
@@ -800,20 +834,22 @@ public class ServiceBusOperationsTests
     {
         public List<ServiceBusReceivedMessage> Messages => messages;
         public Dictionary<string, object> LockedSessions { get; } = [];
-        public string? ExpireOnce { get; set; }
+        public string? ExpiringSession { get; init; }
+        public int Expirations { get; set; }
+        public ServiceBusException? PeekFailure { get; init; }
         public long? FailCompleteOf { get; init; }
 
         public override ServiceBusReceiver CreateReceiver(string queueName, ServiceBusReceiverOptions options) =>
-            new FakeReceiver(messages);
+            new FakeReceiver(messages) { PeekFailure = PeekFailure };
 
         public override Task<ServiceBusSessionReceiver> AcceptNextSessionAsync(
             string queueName,
             ServiceBusSessionReceiverOptions options,
             CancellationToken cancellationToken = default)
         {
-            if (ExpireOnce != null && LockedSessions.Remove(ExpireOnce))
+            if (Expirations > 0 && ExpiringSession != null && LockedSessions.Remove(ExpiringSession))
             {
-                ExpireOnce = null;
+                Expirations--;
             }
 
             var sessionId = messages.Select(message => message.SessionId).FirstOrDefault(id => !LockedSessions.ContainsKey(id));
@@ -962,6 +998,7 @@ public class ServiceBusOperationsTests
         private bool _received;
 
         public bool DeferredReceiveWasCalled { get; private set; }
+        public ServiceBusException? PeekFailure { get; init; }
         public List<long> CompletedSequenceNumbers { get; } = [];
         public List<long> AbandonedSequenceNumbers { get; } = [];
 
@@ -970,6 +1007,11 @@ public class ServiceBusOperationsTests
             long? fromSequenceNumber,
             CancellationToken cancellationToken = default)
         {
+            if (PeekFailure != null)
+            {
+                return Task.FromException<IReadOnlyList<ServiceBusReceivedMessage>>(PeekFailure);
+            }
+
             var filteredMessages = fromSequenceNumber.HasValue
                 ? messages.Where(message => message.SequenceNumber >= fromSequenceNumber.Value)
                 : messages;
