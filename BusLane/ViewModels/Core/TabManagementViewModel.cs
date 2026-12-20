@@ -9,6 +9,7 @@ using BusLane.Services.Infrastructure;
 using BusLane.Services.ServiceBus;
 using BusLane.Services.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using static BusLane.Services.Infrastructure.SafeJsonSerializer;
 
 /// <summary>
@@ -222,8 +223,6 @@ public partial class TabManagementViewModel : ViewModelBase
             LogLevel.Info,
             $"Closing tab '{tab.TabTitle}'"));
 
-        await tab.DisconnectAsync();
-
         var index = ConnectionTabs.IndexOf(tab);
         ConnectionTabs.Remove(tab);
         OnPropertyChanged(nameof(HasActiveTabs));
@@ -237,12 +236,88 @@ public partial class TabManagementViewModel : ViewModelBase
             var newIndex = Math.Min(index, ConnectionTabs.Count - 1);
             ActiveTab = ConnectionTabs[newIndex];
         }
+        else if (!_isRestoringSession)
+        {
+            ScheduleSaveTabSession();
+        }
+
+        await tab.DisconnectAsync();
 
         _logSink.Log(new LogEntry(
             DateTime.UtcNow,
             LogSource.Application,
             LogLevel.Info,
             $"Closed tab '{tab.TabTitle}'. Remaining tab count: {ConnectionTabs.Count}"));
+    }
+
+    /// <summary>Moves a tab without changing the selected connection.</summary>
+    public void MoveTab(ConnectionTabViewModel tab, int index)
+    {
+        var oldIndex = ConnectionTabs.IndexOf(tab);
+        if (oldIndex < 0 || index < 0 || index >= ConnectionTabs.Count || oldIndex == index)
+            return;
+
+        ConnectionTabs.Move(oldIndex, index);
+        SaveTabSession();
+    }
+
+    /// <summary>Closes all tabs except the one whose menu was opened.</summary>
+    [RelayCommand]
+    public async Task CloseOtherTabsAsync(ConnectionTabViewModel keep)
+    {
+        if (!ConnectionTabs.Contains(keep)) return;
+
+        ActiveTab = keep;
+        foreach (var tab in ConnectionTabs.Where(t => t != keep).ToArray())
+            await CloseTabAsync(tab.TabId);
+    }
+
+    /// <summary>Closes the current set of tabs, releasing each connection.</summary>
+    [RelayCommand]
+    public async Task CloseAllTabsAsync()
+    {
+        foreach (var tab in ConnectionTabs.ToArray())
+            await CloseTabAsync(tab.TabId);
+    }
+
+    /// <summary>Retries the original connection in its existing tab and restores its workspace.</summary>
+    [RelayCommand]
+    public async Task ReconnectTabAsync(ConnectionTabViewModel tab)
+    {
+        if (tab.IsLoading || !ConnectionTabs.Contains(tab)) return;
+
+        var connection = tab.SavedConnection;
+        var ns = tab.Namespace;
+        var credential = _auth.Credential;
+        if (connection == null && (ns == null || credential == null))
+        {
+            tab.StatusMessage = "Sign in to Azure to reconnect.";
+            return;
+        }
+
+        var state = tab.CreateSessionState(ConnectionTabs.IndexOf(tab));
+        tab.IsLoading = true;
+        try
+        {
+            await tab.DisconnectAsync();
+            if (!ConnectionTabs.Contains(tab)) return;
+
+            if (connection != null)
+                await tab.ConnectWithConnectionStringAsync(connection, _operationsFactory);
+            else if (ns != null && credential != null)
+                await tab.ConnectWithAzureCredentialAsync(ns, credential, _operationsFactory);
+
+            tab.ApplySessionState(state);
+            ScheduleSaveTabSession();
+        }
+        catch (Exception)
+        {
+            tab.StatusMessage = $"Could not reconnect to {tab.TabTitle}. Check the connection and try again.";
+        }
+        finally
+        {
+            tab.IsLoading = false;
+        }
     }
 
     /// <summary>

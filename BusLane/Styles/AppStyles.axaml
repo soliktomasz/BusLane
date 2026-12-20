@@ -1908,8 +1908,8 @@
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Foreground" Value="{DynamicResource AppForeground}"/>
         <Setter Property="Padding" Value="0"/>
-        <Setter Property="MinHeight" Value="34"/>
-        <Setter Property="Margin" Value="0,10,0,-1"/>
+        <Setter Property="Height" Value="40"/>
+        <Setter Property="Margin" Value="0,3,0,0"/>
         <Setter Property="VerticalAlignment" Value="Bottom"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template">
@@ -1937,6 +1937,8 @@
                                 </Transitions>
                             </Border.Transitions>
                         </Border>
+                        <Border x:Name="PART_Divider" Grid.Row="1" Width="1" Height="18"
+                                Background="{DynamicResource BorderStrong}" HorizontalAlignment="Right"/>
                         <ContentPresenter x:Name="PART_ContentPresenter"
                                           Grid.Row="1"
                                           Content="{TemplateBinding Content}"
@@ -1955,9 +1957,13 @@
     </Style>
 
     <Style Selector="RadioButton.workspace-tab:checked /template/ Border#PART_Border">
-        <Setter Property="Background" Value="{DynamicResource CardBackground}"/>
+        <Setter Property="Background" Value="{DynamicResource ActiveTabBackground}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource BorderDefault}"/>
         <Setter Property="BoxShadow" Value="none"/>
+    </Style>
+
+    <Style Selector="RadioButton.workspace-tab:checked /template/ Border#PART_Divider">
+        <Setter Property="IsVisible" Value="False"/>
     </Style>
 
     <Style Selector="RadioButton.workspace-tab:checked /template/ Border#PART_Accent">
@@ -1970,22 +1976,50 @@
 
     <Style Selector="TextBlock.workspace-tab-title">
         <Setter Property="FontSize" Value="13"/>
-        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="FontWeight" Value="Medium"/>
         <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}"/>
     </Style>
 
     <Style Selector="TextBlock.workspace-tab-title.active">
         <Setter Property="Foreground" Value="{DynamicResource AppForeground}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
 
-    <Style Selector="TextBlock.workspace-tab-subtitle">
-        <Setter Property="FontSize" Value="11"/>
-        <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}"/>
-        <Setter Property="Opacity" Value="1"/>
-        <Setter Property="FontFamily" Value="{DynamicResource MonoFont}"/>
+    <Style Selector="Ellipse.tab-status">
+        <Setter Property="Stroke" Value="{DynamicResource SubtleForeground}"/>
+        <Setter Property="StrokeThickness" Value="1.5"/>
+    </Style>
+    <Style Selector="Ellipse.tab-status.connected">
+        <Setter Property="Stroke" Value="{DynamicResource TextSuccess}"/>
+        <Setter Property="Fill" Value="{DynamicResource TextSuccess}"/>
+    </Style>
+
+    <Style Selector="Border.tab-environment">
+        <Setter Property="Padding" Value="6,2"/>
+        <Setter Property="CornerRadius" Value="4"/>
+        <Setter Property="Background" Value="{DynamicResource TabDevBackground}"/>
+    </Style>
+    <Style Selector="Border.tab-environment TextBlock">
+        <Setter Property="FontSize" Value="10"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource TabDevForeground}"/>
+    </Style>
+    <Style Selector="Border.tab-environment.test">
+        <Setter Property="Background" Value="{DynamicResource TabTestBackground}"/>
+    </Style>
+    <Style Selector="Border.tab-environment.test TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource TabTestForeground}"/>
+    </Style>
+    <Style Selector="Border.tab-environment.production">
+        <Setter Property="Background" Value="{DynamicResource DangerSubtle}"/>
+    </Style>
+    <Style Selector="Border.tab-environment.production TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource TextDangerHover}"/>
     </Style>
 
     <Style Selector="Button.workspace-tab-close">
+        <Setter Property="Opacity" Value="0"/>
+        <Setter Property="IsHitTestVisible" Value="False"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}"/>
         <Setter Property="Padding" Value="4"/>
@@ -1994,6 +2028,11 @@
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="MinWidth" Value="24"/>
         <Setter Property="MinHeight" Value="24"/>
+    </Style>
+
+    <Style Selector="RadioButton.workspace-tab:checked Button.workspace-tab-close, RadioButton.workspace-tab:pointerover Button.workspace-tab-close, RadioButton.workspace-tab:focus-within Button.workspace-tab-close">
+        <Setter Property="Opacity" Value="1"/>
+        <Setter Property="IsHitTestVisible" Value="True"/>
     </Style>
 
     <Style Selector="Button.workspace-tab-close:pointerover /template/ ContentPresenter">
@@ -2343,7 +2382,8 @@
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}"/>
         <Setter Property="Padding" Value="10,6"/>
-        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderStrong}"/>
+        <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusSmall}"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="MinWidth" Value="32"/>
