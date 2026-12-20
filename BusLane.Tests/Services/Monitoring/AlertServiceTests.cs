@@ -39,6 +39,24 @@ public class AlertServiceTests
     }
 
     [Fact]
+    public void UpdateRule_KeepsRuleAddedByAnotherProcessSharingTheFile()
+    {
+        // Arrange: desktop app and buslane-mcp each hold their own AlertService over one rules file
+        var desktopRule = CreateTestRule("Desktop rule");
+        _sut.AddRule(desktopRule);
+        var mcpService = new AlertService(_rulesPath, _historyPath, nowProvider: () => _now);
+        var mcpRule = CreateTestRule("MCP rule");
+        mcpService.AddRule(mcpRule);
+
+        // Act: the desktop changes its own rule without restarting
+        _sut.SetRuleEnabled(desktopRule.Id, false);
+
+        // Assert
+        new AlertService(_rulesPath, _historyPath).Rules.Select(r => r.Id)
+            .Should().BeEquivalentTo([desktopRule.Id, mcpRule.Id]);
+    }
+
+    [Fact]
     public void AddRule_RaisesAlertsChangedEvent()
     {
         // Arrange

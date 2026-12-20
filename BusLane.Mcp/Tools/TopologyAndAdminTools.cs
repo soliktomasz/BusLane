@@ -197,7 +197,10 @@ public sealed class TopologyAndAdminTools
                 }
 
                 var fingerprint = McpConfirmationTokenService.BuildFingerprint(
-                    resolved.Key, act, kind, entityName, subscriptionName, ruleName);
+                    resolved.Key, act, kind, entityName, subscriptionName, ruleName,
+                    requiresSession.ToString(), defaultTtlSeconds?.ToString(), lockDurationSeconds?.ToString(),
+                    maxDeliveryCount?.ToString(), deadLetterOnExpiration?.ToString(), enableBatchedOperations?.ToString(),
+                    sqlFilterExpression, sqlActionExpression);
 
                 if (dryRun)
                 {

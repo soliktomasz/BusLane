@@ -12,7 +12,6 @@ public interface ISavedMessageStore
     IReadOnlyList<SavedMessage> Load();
     void Save(IEnumerable<SavedMessage> messages);
     Task<IReadOnlyList<SavedMessage>> LoadAsync(CancellationToken ct = default);
-    Task SaveAsync(IEnumerable<SavedMessage> messages, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -74,12 +73,5 @@ public sealed class SavedMessageStore : ISavedMessageStore
     {
         ct.ThrowIfCancellationRequested();
         return Task.Run(Load, ct);
-    }
-
-    public Task SaveAsync(IEnumerable<SavedMessage> messages, CancellationToken ct = default)
-    {
-        ct.ThrowIfCancellationRequested();
-        var materialized = messages.ToList();
-        return Task.Run(() => Save(materialized), ct);
     }
 }

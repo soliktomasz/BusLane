@@ -254,6 +254,34 @@ public class McpToolsAndAnalysisTests
     }
 
     [Fact]
+    public async Task ManageEntity_RejectsToken_WhenRuleFilterChangesAfterDryRun()
+    {
+        // Arrange
+        var (resolver, policy, tokens, ops, exec) = CreateTestHarness(
+            mode: McpPermissionMode.Standard,
+            env: ConnectionEnvironment.Production,
+            allowProductionWrites: true);
+        var sut = new TopologyAndAdminTools(
+            resolver, policy, tokens, new McpEntityMetadataCache(), new NamespaceTopologyService(), exec);
+
+        var dryJson = await sut.ManageEntityAsync(
+            "create", "rule", "orders", subscriptionName: "eu", ruleName: "eu-only",
+            sqlFilterExpression: "region = 'EU'", dryRun: true);
+        using var dryDoc = JsonDocument.Parse(dryJson);
+        var token = dryDoc.RootElement.GetProperty("confirmationToken").GetString();
+
+        // Act: execute with a different filter than the user approved
+        var execJson = await sut.ManageEntityAsync(
+            "create", "rule", "orders", subscriptionName: "eu", ruleName: "eu-only",
+            sqlFilterExpression: "1 = 0", confirmationToken: token, acknowledgeProduction: true);
+        using var execDoc = JsonDocument.Parse(execJson);
+
+        // Assert
+        execDoc.RootElement.GetProperty("code").GetString().Should().Be("CONFIRMATION_MISMATCH");
+        await ops.DidNotReceiveWithAnyArgs().CreateSubscriptionRuleAsync(default!, default!, default!, default);
+    }
+
+    [Fact]
     public async Task GetNamespaceOverview_AggregatesCountsAndRanksDeadLetterHotspots()
     {
         // Arrange

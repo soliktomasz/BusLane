@@ -44,6 +44,18 @@ public static class McpClientConfigGenerator
         return candidate;
     }
 
+    /// <summary>
+    /// Returns a warning when the resolved binary path only exists while BusLane runs, otherwise <see langword="null"/>.
+    /// </summary>
+    public static string? GetBinaryPathWarning(string? appImagePath = null)
+    {
+        // An AppImage runs from a temporary mount (/tmp/.mount_*) that disappears when BusLane closes.
+        var appImage = appImagePath ?? Environment.GetEnvironmentVariable("APPIMAGE");
+        return string.IsNullOrWhiteSpace(appImage)
+            ? null
+            : "BusLane is running as an AppImage, so this path only exists while BusLane is open. MCP clients will fail to start buslane-mcp after BusLane closes.";
+    }
+
     public static string GetDisplayName(McpClientTarget target) => target switch
     {
         McpClientTarget.ClaudeDesktop => "Claude Desktop (claude_desktop_config.json)",

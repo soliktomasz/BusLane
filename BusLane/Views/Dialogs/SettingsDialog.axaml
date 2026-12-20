@@ -703,6 +703,12 @@
                                                      MinHeight="110"
                                                      MaxHeight="180"/>
 
+                                            <Border Classes="infobar-warning"
+                                                    IsVisible="{Binding SettingsViewModel.McpSettings.BinaryPathWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                <TextBlock Text="{Binding SettingsViewModel.McpSettings.BinaryPathWarning}"
+                                                           TextWrapping="Wrap"/>
+                                            </Border>
+
                                             <StackPanel Orientation="Horizontal" Spacing="8">
                                                 <Button Classes="secondary small"
                                                         Content="Copy Binary Path"

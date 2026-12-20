@@ -128,6 +128,7 @@ public sealed class PeekLockLeaseTools
             {
                 await _policy.EnsureAccessAllowedAsync(ct);
                 var lease = _leaseStore.GetRequired(leaseId);
+                McpToolExecutionContext.RecordTarget(lease.ConnectionName, lease.Environment);
                 var normalized = (action ?? string.Empty).Trim().ToLowerInvariant();
 
                 await _policy.EnsureOperationAllowedAsync(

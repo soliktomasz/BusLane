@@ -7,7 +7,8 @@ BusLane includes a built-in **Model Context Protocol (MCP)** server (`buslane-mc
 1. Open **BusLane -> Settings -> MCP Server**.
 2. Choose your target AI client under **Quick client setup** and click **Copy Config**.
 3. Paste the generated snippet into your client's MCP config (or run the `claude mcp add` command for Claude Code).
-4. Optional: Enable **Live desktop bridge** to let agents read your active BusLane tabs, inspect the in-memory Correlation Explorer catalog, and deep-link directly into the BusLane UI.
+4. Linux: the AppImage runs from a temporary folder, so the copied path stops working once BusLane closes.
+5. Optional: Enable **Live desktop bridge** to let agents read your active BusLane tabs, inspect the in-memory Correlation Explorer catalog, and deep-link directly into the BusLane UI.
 
 ### Example Client Configurations
 
@@ -42,7 +43,7 @@ claude mcp add buslane -- /Applications/BusLane.app/Contents/MacOS/buslane-mcp
   - `ReadOnly`: Zero broker mutations.
   - `Standard`: Adds send/schedule (including saved templates), replay, DLQ resubmit, peek-lock receive & settlement, non-destructive topology apply, entity create/update, alert rule management.
   - `Full`: Adds two-step confirmed purge, bulk delete, and entity/rule deletion.
-- **Production Guardrails**: Mutations on `Production`-tagged connections are blocked unless **Allow Production writes** is explicitly enabled in Settings, and require a two-step `preview`/`dryRun` `confirmationToken` + `acknowledgeProduction=true`.
+- **Production Guardrails**: Mutations on `Production`-tagged connections are blocked unless **Allow Production writes** is explicitly enabled in Settings, and require a two-step `preview`/`dryRun` `confirmationToken` + `acknowledgeProduction=true`. A namespace reached through your Azure account (`azure:<namespaceId>`) takes the tag of any saved connection to the same host; Azure namespaces with no matching saved connection are untagged, so save a tagged connection for every Production namespace.
 - **App Lock Protection**: When App Lock is enabled, headless `buslane-mcp` access is blocked by default unless the desktop app is unlocked with the bridge enabled or headless opt-in is explicitly enabled in Settings.
 - **Audit Trail**: Every MCP tool call is logged (redacted) to `mcp-audit.jsonl` and can be loaded into BusLane's Log Viewer under the `MCP` source filter.
 

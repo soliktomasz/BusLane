@@ -121,7 +121,6 @@ class Program
         services.AddSingleton<ISecretRedactor, SecretRedactor>();
         services.AddSingleton<IEncryptionService, EncryptionService>();
         services.AddSingleton<IPreferencesService, PreferencesService>();
-        services.AddSingleton<ISavedMessageStore, SavedMessageStore>();
         services.AddSingleton<IMcpAuditLogService, McpAuditLogService>();
         services.AddSingleton<IMcpDesktopBridgeService, McpDesktopBridgeService>();
         services.AddSingleton<IKeyboardShortcutService, KeyboardShortcutService>();

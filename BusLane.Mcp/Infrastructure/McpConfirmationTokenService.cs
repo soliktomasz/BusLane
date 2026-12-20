@@ -91,7 +91,8 @@ public sealed class McpConfirmationTokenService : IMcpConfirmationTokenService
 
     public static string BuildFingerprint(params string?[] parts)
     {
-        return string.Join("|", parts.Select(static p => (p ?? string.Empty).Trim().ToLowerInvariant()));
+        // A JSON array keeps parts apart (a '|' inside a body cannot shift into the next part) and keeps case.
+        return System.Text.Json.JsonSerializer.Serialize(parts.Select(static p => (p ?? string.Empty).Trim()));
     }
 
     private static string HashFingerprint(string fingerprint)

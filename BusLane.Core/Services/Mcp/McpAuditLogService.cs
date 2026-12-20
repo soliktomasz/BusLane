@@ -50,11 +50,8 @@ public sealed class McpAuditLogService : IMcpAuditLogService
         await _gate.WaitAsync(ct);
         try
         {
-            var directory = Path.GetDirectoryName(_path);
-            if (!string.IsNullOrWhiteSpace(directory))
-            {
-                Directory.CreateDirectory(directory);
-            }
+            // Each AI client runs its own buslane-mcp and all of them write this file: lock across processes too.
+            using var processLock = AtomicFile.OpenProcessLock($"{_path}.lock");
 
             var existingLines = File.Exists(_path)
                 ? (await File.ReadAllLinesAsync(_path, ct)).Where(static l => !string.IsNullOrWhiteSpace(l)).ToList()
@@ -128,6 +125,7 @@ public sealed class McpAuditLogService : IMcpAuditLogService
         _gate.Wait();
         try
         {
+            using var processLock = AtomicFile.OpenProcessLock($"{_path}.lock");
             if (File.Exists(_path))
             {
                 File.Delete(_path);

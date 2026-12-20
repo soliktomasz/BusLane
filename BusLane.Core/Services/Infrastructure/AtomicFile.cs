@@ -7,6 +7,25 @@ using Serilog;
 /// </summary>
 internal static class AtomicFile
 {
+    /// <summary>
+    /// Opens an exclusive lock file shared by every BusLane process (desktop and buslane-mcp). Dispose it to release.
+    /// </summary>
+    public static FileStream OpenProcessLock(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException) when (attempt < 100)
+            {
+                Thread.Sleep(20);
+            }
+        }
+    }
+
     public static void WriteAllText(string path, string content, Action<string, string>? writeTemporaryFile = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);

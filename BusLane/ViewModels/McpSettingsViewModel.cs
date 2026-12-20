@@ -79,6 +79,8 @@ public partial class McpSettingsViewModel : ViewModelBase
         _ => "Recommended default: discovery, triage, peek, search, DLQ analysis, topology diff, and diagnostics only. Zero broker mutations."
     };
 
+    public string? BinaryPathWarning { get; } = McpClientConfigGenerator.GetBinaryPathWarning();
+
     public string ClientConfigSnippet => McpClientConfigGenerator.GenerateSnippet(
         SelectedClientTarget.Target,
         BinaryPath,

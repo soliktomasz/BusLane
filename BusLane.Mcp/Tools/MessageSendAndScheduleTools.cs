@@ -122,7 +122,7 @@ public sealed class MessageSendAndScheduleTools
                     sessionId, subject, to, replyTo, replyToSessionId, partitionKey, timeToLiveSeconds, propertiesJson, ct);
 
                 var fingerprint = McpConfirmationTokenService.BuildFingerprint(
-                    resolved.Key, entityName, composed.Body, composed.MessageId, composed.SessionId, composed.CorrelationId);
+                    resolved.Key, entityName, JsonSerializer.Serialize(composed));
 
                 if (dryRun)
                 {
@@ -223,7 +223,7 @@ public sealed class MessageSendAndScheduleTools
                     sessionId, subject, null, null, null, null, null, propertiesJson, ct);
 
                 var fingerprint = McpConfirmationTokenService.BuildFingerprint(
-                    resolved.Key, entityName, scheduledEnqueueTime.ToUniversalTime().ToString("O"), composed.Body);
+                    resolved.Key, entityName, scheduledEnqueueTime.ToUniversalTime().ToString("O"), JsonSerializer.Serialize(composed));
 
                 if (dryRun)
                 {

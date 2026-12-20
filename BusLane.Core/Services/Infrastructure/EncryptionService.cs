@@ -76,28 +76,12 @@ public class EncryptionService : IEncryptionService
     {
         // Two BusLane processes may start together, and both must end up with the same key.
         // File.Move without overwrite is not enough: on Unix it can still replace a file created meanwhile.
-        using var processLock = OpenLockFile($"{_keyPath}.lock");
+        using var processLock = AtomicFile.OpenProcessLock($"{_keyPath}.lock");
         if (!File.Exists(_keyPath))
         {
             AppPaths.CreateSecureFile(
                 _keyPath,
                 Convert.ToBase64String(RandomNumberGenerator.GetBytes(KeySize / 8)));
-        }
-    }
-
-    private static FileStream OpenLockFile(string path)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            }
-            catch (IOException) when (attempt < 100)
-            {
-                Thread.Sleep(20);
-            }
         }
     }
 

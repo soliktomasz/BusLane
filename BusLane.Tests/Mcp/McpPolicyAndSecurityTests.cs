@@ -5,6 +5,9 @@ using BusLane.Models;
 using BusLane.Models.Mcp;
 using BusLane.Models.Security;
 using BusLane.Services.Abstractions;
+using BusLane.Services.Auth;
+using BusLane.Services.ServiceBus;
+using BusLane.Services.Storage;
 using BusLane.Services.Infrastructure;
 using BusLane.Services.Mcp;
 using BusLane.Services.Security;
@@ -186,6 +189,92 @@ public class McpPolicyAndSecurityTests
         {
             if (File.Exists(tempPath)) File.Delete(tempPath);
         }
+    }
+
+    [Fact]
+    public async Task ConnectionResolver_AzureNamespace_InheritsProductionTagAndAuditsTargetOnRejection()
+    {
+        // Arrange: "orders-prod" is saved as Production and also reachable through the Azure account
+        var storage = Substitute.For<IConnectionStorageService>();
+        storage.GetConnectionsAsync().Returns([
+            SavedConnection.Create(
+                "orders-prod",
+                "Endpoint=sb://orders-prod.servicebus.windows.net/;SharedAccessKeyName=k;SharedAccessKey=x",
+                ConnectionType.Namespace,
+                environment: ConnectionEnvironment.Production)
+        ]);
+        var auth = Substitute.For<IAzureAuthService>();
+        auth.IsAuthenticated.Returns(true);
+        auth.Credential.Returns(Substitute.For<Azure.Core.TokenCredential>());
+        var resources = Substitute.For<IAzureResourceService>();
+        resources.GetAzureSubscriptionsAsync(Arg.Any<CancellationToken>()).Returns([new AzureSubscription("sub-1", "Sub")]);
+        resources.GetNamespacesAsync("sub-1", Arg.Any<CancellationToken>()).Returns([
+            new ServiceBusNamespace("/ns/orders-prod", "orders-prod", "rg", "sub-1", "westeurope", "orders-prod.servicebus.windows.net")
+        ]);
+        var resolver = new McpConnectionResolver(
+            storage,
+            Substitute.For<IServiceBusOperationsFactory>(),
+            auth,
+            resources,
+            Substitute.For<IPreferencesService>(),
+            Substitute.For<IDesktopBridgeClient>(),
+            new McpRuntimeOptions());
+
+        var prefs = Substitute.For<IPreferencesService>();
+        prefs.McpPermissionMode.Returns(nameof(McpPermissionMode.Full));
+        var appLock = Substitute.For<IAppLockService>();
+        appLock.GetSnapshotAsync(Arg.Any<CancellationToken>()).Returns(AppLockSnapshot.Disabled);
+        var policy = new McpPolicyGuard(prefs, appLock, Substitute.For<IDesktopBridgeClient>(), new McpConfirmationTokenService(), new McpRuntimeOptions());
+        var audit = Substitute.For<IMcpAuditLogService>();
+        var exec = new McpToolExecutionContext(policy, audit, SecretRedactor.Instance, TimeProvider.System);
+
+        // Act
+        var json = await exec.ExecuteAsync<object>("purge_or_delete_messages", null, async () =>
+        {
+            var resolved = await resolver.ResolveAsync("azure:/ns/orders-prod");
+            await policy.EnsureOperationAllowedAsync(McpPermissionMode.Full, resolved.Environment, "purge_or_delete_messages");
+            return (new object(), resolved.Name, resolved.Environment);
+        });
+
+        // Assert
+        json.Should().Contain("PRODUCTION_WRITE_BLOCKED");
+        await audit.Received(1).AppendAsync(
+            Arg.Is<McpAuditEntry>(e => e.Outcome == "Rejected" &&
+                                       e.ConnectionName == "orders-prod" &&
+                                       e.Environment == ConnectionEnvironment.Production),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AuditLogService_KeepsEveryEntry_WhenSeveralProcessesAppendAtOnce()
+    {
+        // Arrange: one service instance per buslane-mcp process, all on the same file
+        var tempPath = Path.Combine(Path.GetTempPath(), $"buslane-mcp-audit-{Guid.NewGuid():N}.jsonl");
+        try
+        {
+            var writers = Enumerable.Range(0, 3).Select(_ => new McpAuditLogService(tempPath)).ToList();
+
+            // Act
+            await Task.WhenAll(writers.SelectMany(w => Enumerable.Range(0, 20).Select(i => Task.Run(() =>
+                w.AppendAsync(new McpAuditEntry(DateTimeOffset.UtcNow, $"tool-{i}", "Success", 1, McpPermissionMode.ReadOnly))))));
+
+            // Assert
+            (await writers[0].ReadRecentAsync(1000)).Should().HaveCount(60);
+        }
+        finally
+        {
+            File.Delete(tempPath);
+            File.Delete($"{tempPath}.lock");
+        }
+    }
+
+    [Fact]
+    public void ConfirmationFingerprint_KeepsCaseAndPartBoundaries()
+    {
+        McpConfirmationTokenService.BuildFingerprint("q", "Body")
+            .Should().NotBe(McpConfirmationTokenService.BuildFingerprint("q", "body"));
+        McpConfirmationTokenService.BuildFingerprint("a|b", "c")
+            .Should().NotBe(McpConfirmationTokenService.BuildFingerprint("a", "b|c"));
     }
 
     private sealed class FakeTimeProvider(DateTimeOffset start) : TimeProvider

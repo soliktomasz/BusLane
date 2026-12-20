@@ -75,6 +75,14 @@ public sealed class McpToolExecutionContext
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };
 
+    private sealed class CallTarget
+    {
+        public string? Name;
+        public ConnectionEnvironment? Environment;
+    }
+
+    private static readonly AsyncLocal<CallTarget?> CurrentTarget = new();
+
     private readonly IMcpPolicyGuard _policy;
     private readonly IMcpAuditLogService _auditLog;
     private readonly ISecretRedactor _redactor;
@@ -99,15 +107,15 @@ public sealed class McpToolExecutionContext
         CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
-        string? connectionName = null;
-        ConnectionEnvironment? environment = null;
+        var target = new CallTarget();
+        CurrentTarget.Value = target;
         var mode = _policy.GetEffectiveMode();
 
         try
         {
             var outcome = await action();
-            connectionName = outcome.ConnectionName;
-            environment = outcome.Environment;
+            var connectionName = outcome.ConnectionName;
+            var environment = outcome.Environment;
             sw.Stop();
 
             await TryAuditAsync(new McpAuditEntry(
@@ -135,8 +143,8 @@ public sealed class McpToolExecutionContext
                 "Rejected",
                 sw.ElapsedMilliseconds,
                 mode,
-                connectionName,
-                environment,
+                target.Name,
+                target.Environment,
                 parametersSummary,
                 ex.Code,
                 safeMessage), ct);
@@ -154,8 +162,8 @@ public sealed class McpToolExecutionContext
                 "Cancelled",
                 sw.ElapsedMilliseconds,
                 mode,
-                connectionName,
-                environment,
+                target.Name,
+                target.Environment,
                 parametersSummary,
                 "CANCELLED"), CancellationToken.None);
 
@@ -175,8 +183,8 @@ public sealed class McpToolExecutionContext
                 "Error",
                 sw.ElapsedMilliseconds,
                 mode,
-                connectionName,
-                environment,
+                target.Name,
+                target.Environment,
                 parametersSummary,
                 "OPERATION_FAILED",
                 safeMessage), CancellationToken.None);
@@ -184,6 +192,18 @@ public sealed class McpToolExecutionContext
             return JsonSerializer.Serialize(
                 new McpErrorPayload(false, "OPERATION_FAILED", safeMessage, hint, Retryable: false),
                 JsonOptions);
+        }
+    }
+
+    /// <summary>
+    /// Records the connection the current tool call targets, so rejected and failed calls are audited with it.
+    /// </summary>
+    public static void RecordTarget(string name, ConnectionEnvironment environment)
+    {
+        if (CurrentTarget.Value is { } target)
+        {
+            target.Name = name;
+            target.Environment = environment;
         }
     }
 

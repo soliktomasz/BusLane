@@ -3047,12 +3047,16 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
 
         if (!string.IsNullOrWhiteSpace(request.Connection))
         {
+            // MCP tools address Azure namespaces as 'azure:<namespaceId>'.
+            var connection = request.Connection.StartsWith("azure:", StringComparison.OrdinalIgnoreCase)
+                ? request.Connection["azure:".Length..].Trim()
+                : request.Connection;
             var matchingTab = ConnectionTabs.FirstOrDefault(t =>
-                string.Equals(t.SavedConnection?.Id, request.Connection, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(t.SavedConnection?.Name, request.Connection, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(t.Namespace?.Id, request.Connection, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(t.Namespace?.Name, request.Connection, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(t.TabTitle, request.Connection, StringComparison.OrdinalIgnoreCase));
+                string.Equals(t.SavedConnection?.Id, connection, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t.SavedConnection?.Name, connection, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t.Namespace?.Id, connection, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t.Namespace?.Name, connection, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t.TabTitle, connection, StringComparison.OrdinalIgnoreCase));
 
             if (matchingTab != null)
             {
@@ -3062,13 +3066,15 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
             {
                 var saved = (await _connectionStorage.GetConnectionsAsync())
                     .FirstOrDefault(c =>
-                        string.Equals(c.Id, request.Connection, StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(c.Name, request.Connection, StringComparison.OrdinalIgnoreCase));
+                        string.Equals(c.Id, connection, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(c.Name, connection, StringComparison.OrdinalIgnoreCase));
 
-                if (saved != null)
+                if (saved == null)
                 {
-                    await Tabs.OpenTabForConnectionAsync(saved);
+                    return new McpNavigationResult(false, $"No open tab or saved connection matches '{request.Connection}'.");
                 }
+
+                await Tabs.OpenTabForConnectionAsync(saved);
             }
         }
 
@@ -3090,43 +3096,42 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         if (!string.IsNullOrWhiteSpace(request.EntityName))
         {
             var nav = ActiveTab.Navigation;
+            var topic = nav.Topics.FirstOrDefault(t =>
+                string.Equals(t.Name, request.EntityName, StringComparison.OrdinalIgnoreCase));
+            var entityLabel = request.SubscriptionName != null ? $"{request.EntityName}/{request.SubscriptionName}" : request.EntityName;
+
+            var sub = string.IsNullOrWhiteSpace(request.SubscriptionName)
+                ? null
+                : topic?.Subscriptions.FirstOrDefault(s =>
+                    string.Equals(s.Name, request.SubscriptionName, StringComparison.OrdinalIgnoreCase));
+            var queue = string.IsNullOrWhiteSpace(request.SubscriptionName)
+                ? nav.Queues.FirstOrDefault(q => string.Equals(q.Name, request.EntityName, StringComparison.OrdinalIgnoreCase))
+                : null;
+
+            var found = string.IsNullOrWhiteSpace(request.SubscriptionName) ? queue != null || topic != null : sub != null;
+            if (!found)
+            {
+                return new McpNavigationResult(false, $"'{entityLabel}' was not found in tab '{ActiveTab.TabTitle}'.", ActiveTab.TabId);
+            }
+
             nav.ShowDeadLetter = request.ShowDeadLetter;
             nav.SelectedMessageTabIndex = request.ShowDeadLetter ? 1 : 0;
 
-            if (!string.IsNullOrWhiteSpace(request.SubscriptionName))
+            if (sub != null)
             {
-                var topic = nav.Topics.FirstOrDefault(t =>
-                    string.Equals(t.Name, request.EntityName, StringComparison.OrdinalIgnoreCase));
-                if (topic != null)
-                {
-                    nav.SelectedTopic = topic;
-                    var sub = topic.Subscriptions.FirstOrDefault(s =>
-                        string.Equals(s.Name, request.SubscriptionName, StringComparison.OrdinalIgnoreCase));
-                    if (sub != null)
-                    {
-                        nav.SelectedSubscription = sub;
-                    }
-                }
+                nav.SelectedTopic = topic;
+                nav.SelectedSubscription = sub;
+            }
+            else if (queue != null)
+            {
+                nav.SelectedQueue = queue;
             }
             else
             {
-                var queue = nav.Queues.FirstOrDefault(q =>
-                    string.Equals(q.Name, request.EntityName, StringComparison.OrdinalIgnoreCase));
-                if (queue != null)
-                {
-                    nav.SelectedQueue = queue;
-                }
-                else
-                {
-                    var topic = nav.Topics.FirstOrDefault(t =>
-                        string.Equals(t.Name, request.EntityName, StringComparison.OrdinalIgnoreCase));
-                    if (topic != null)
-                    {
-                        nav.SelectedTopic = topic;
-                    }
-                }
+                nav.SelectedTopic = topic;
             }
 
+            var messageNote = string.Empty;
             if (request.SequenceNumber.HasValue)
             {
                 var matchMsg = ActiveTab.MessageOps.Messages.FirstOrDefault(m => m.SequenceNumber == request.SequenceNumber.Value);
@@ -3134,13 +3139,17 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
                 {
                     ActiveTab.MessageOps.SelectedMessage = matchMsg;
                 }
+                else
+                {
+                    messageNote = $" Message #{request.SequenceNumber.Value} is not in the loaded page, so it was not selected.";
+                }
             }
 
             return new McpNavigationResult(
                 true,
-                $"Focused {request.EntityName}{(request.SubscriptionName != null ? $"/{request.SubscriptionName}" : "")}{(request.ShowDeadLetter ? " (DLQ)" : "")} in BusLane.",
+                $"Focused {entityLabel}{(request.ShowDeadLetter ? " (DLQ)" : "")} in BusLane.{messageNote}",
                 ActiveTab.TabId,
-                request.SubscriptionName != null ? $"{request.EntityName}/{request.SubscriptionName}" : request.EntityName);
+                entityLabel);
         }
 
         return new McpNavigationResult(true, $"Focused tab '{ActiveTab.TabTitle}'.", ActiveTab.TabId);

@@ -140,6 +140,13 @@ public sealed class McpConnectionResolver : IMcpConnectionResolver
 
     public async Task<ResolvedMcpConnection> ResolveAsync(string? connection = null, CancellationToken ct = default)
     {
+        var resolved = await ResolveCoreAsync(connection, ct);
+        McpToolExecutionContext.RecordTarget(resolved.Name, resolved.Environment);
+        return resolved;
+    }
+
+    private async Task<ResolvedMcpConnection> ResolveCoreAsync(string? connection, CancellationToken ct)
+    {
         var selector = string.IsNullOrWhiteSpace(connection)
             ? await ResolveDefaultSelectorAsync(ct)
             : connection.Trim();
@@ -283,11 +290,18 @@ public sealed class McpConnectionResolver : IMcpConnectionResolver
                     key,
                     _ => _operationsFactory.CreateFromAzureCredential(match.Endpoint, match.Id, _azureAuth.Credential));
 
+                // Azure namespaces carry no tag of their own, so take the strictest tag of saved connections to the same host.
+                var environment = (await _connectionStorage.GetConnectionsAsync())
+                    .Where(c => string.Equals(c.Endpoint, match.Endpoint, StringComparison.OrdinalIgnoreCase))
+                    .Select(c => c.Environment)
+                    .DefaultIfEmpty(ConnectionEnvironment.None)
+                    .Max();
+
                 return new ResolvedMcpConnection(
                     key,
                     match.Name,
                     match.Endpoint,
-                    ConnectionEnvironment.None,
+                    environment,
                     ConnectionMode.AzureAccount,
                     null,
                     match.Id,
