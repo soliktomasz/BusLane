@@ -1529,9 +1529,10 @@ public class MainWindowViewModelTests
 
         try
         {
-            await Task.Delay(100);
+            // Snapshot never completes here, so finishing at all proves opening doesn't wait on it; generous timeout for cold CI runners.
+            var completed = await Task.WhenAny(openTask, Task.Delay(TimeSpan.FromSeconds(5)));
 
-            openTask.IsCompleted.Should().BeTrue();
+            completed.Should().BeSameAs(openTask);
             sut.ShowSettings.Should().BeTrue();
             sut.SettingsViewModel.Should().NotBeNull();
         }
