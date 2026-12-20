@@ -257,5 +257,7 @@ class Program
         => AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .WithInterFont()
-            .LogToTrace();
+            // Warning level floods the trace with benign "Value is null" binding notices (null intermediate
+            // in a path, e.g. no selected message). Compiled bindings already catch real path errors at build time.
+            .LogToTrace(Avalonia.Logging.LogEventLevel.Error);
 }
