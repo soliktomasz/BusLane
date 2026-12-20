@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using BusLane.Models;
 using BusLane.Services.Infrastructure;
 using BusLane.ViewModels;
 using BusLane.ViewModels.Core;

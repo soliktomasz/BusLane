@@ -6,7 +6,8 @@ namespace BusLane.Models.Logging;
 public enum LogSource
 {
     Application,
-    ServiceBus
+    ServiceBus,
+    Mcp
 }
 
 /// <summary>

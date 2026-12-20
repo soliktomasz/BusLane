@@ -5,6 +5,7 @@ using Avalonia.Input.Platform;
 using BusLane.Models;
 using BusLane.Models.Dashboard;
 using BusLane.Models.Logging;
+using BusLane.Models.Mcp;
 using BusLane.ViewModels.Core;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -12,6 +13,7 @@ using Serilog;
 using Services.Abstractions;
 using Services.Auth;
 using Services.Infrastructure;
+using Services.Mcp;
 using Services.Monitoring;
 using Services.ServiceBus;
 using Services.Storage;
@@ -24,13 +26,6 @@ using Services.Update;
 /// Represents a group of keyboard shortcuts for display in the help dialog.
 /// </summary>
 public record KeyboardShortcutGroup(string Category, IReadOnlyList<KeyboardShortcut> Shortcuts);
-
-public enum ConnectionMode
-{
-    None,
-    AzureAccount,
-    ConnectionString
-}
 
 /// <summary>
 /// Main window view model - slim coordinator that composes specialized components.
@@ -62,6 +57,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
     private readonly IScheduledMessageManagementService? _scheduledMessageManagementService;
     private IServiceBusOperations? _scheduledCloneOperations;
     private readonly ICorrelationMessageCatalog _correlationMessageCatalog;
+    private readonly IMcpDesktopBridgeService? _mcpDesktopBridgeService;
+    private readonly IMcpAuditLogService? _mcpAuditLogService;
     private readonly SemaphoreSlim _startupInitializationGate = new(1, 1);
     private bool _startupInitialized;
 
@@ -467,7 +464,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         ICorrelationRefreshDelay? correlationRefreshDelay = null,
         ICorrelationMessageComparisonService? correlationComparisonService = null,
         IScheduledMessageManagementService? scheduledMessageManagementService = null,
-        IWhatsNewService? whatsNewService = null)
+        IWhatsNewService? whatsNewService = null,
+        IMcpDesktopBridgeService? mcpDesktopBridgeService = null,
+        IMcpAuditLogService? mcpAuditLogService = null)
     {
         _auth = auth;
         _azureResources = azureResources;
@@ -491,6 +490,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         _scheduledMessageStore = scheduledMessageStore;
         _scheduledMessageManagementService = scheduledMessageManagementService;
         _correlationMessageCatalog = correlationMessageCatalog ?? new CorrelationMessageCatalog();
+        _mcpDesktopBridgeService = mcpDesktopBridgeService;
+        _mcpAuditLogService = mcpAuditLogService;
 
         // Initialize dashboard components
         NamespaceDashboard = namespaceDashboardViewModel;
@@ -647,6 +648,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         };
 
         InitializeAutoRefreshTimer();
+        SyncMcpDesktopBridgeState();
     }
 
     public void SetFileDialogService(IFileDialogService fileDialogService) => _fileDialogService = fileDialogService;
@@ -820,6 +822,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         OnPropertyChanged(nameof(ShowTopicActionButtons));
         OnPropertyChanged(nameof(EnableMessagePreview));
         UpdateAutoRefreshTimer();
+        SyncMcpDesktopBridgeState();
     }
 
     [RelayCommand]
@@ -2343,7 +2346,11 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
             snapshot => AppLock.ApplySettingsSnapshotAsync(snapshot),
             this,
             _updateService,
-            _diagnosticBundleService);
+            _diagnosticBundleService,
+            _connectionStorage,
+            _mcpDesktopBridgeService,
+            _mcpAuditLogService,
+            _logSink);
 
         SettingsViewModel = settingsViewModel;
         ShowSettings = true;
@@ -2947,6 +2954,200 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
 
     #endregion
 
+    #region MCP Desktop Bridge
+
+    private void SyncMcpDesktopBridgeState()
+    {
+        if (_mcpDesktopBridgeService == null)
+        {
+            return;
+        }
+
+        if (_preferencesService.McpEnableDesktopBridge)
+        {
+            if (!_mcpDesktopBridgeService.IsRunning)
+            {
+                try
+                {
+                    _mcpDesktopBridgeService.Start(
+                        BuildMcpWorkspaceSnapshotAsync,
+                        () => _correlationMessageCatalog.GetGroups(),
+                        HandleMcpNavigationAsync,
+                        _preferencesService.McpDesktopBridgePort);
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "Failed to start BusLane MCP desktop bridge");
+                }
+            }
+        }
+        else if (_mcpDesktopBridgeService.IsRunning)
+        {
+            _mcpDesktopBridgeService.Stop();
+        }
+    }
+
+    internal Task<McpWorkspaceSnapshot> BuildMcpWorkspaceSnapshotAsync()
+    {
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            return Task.FromResult(BuildMcpWorkspaceSnapshotCore());
+        }
+
+        return Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(BuildMcpWorkspaceSnapshotCore).GetTask();
+    }
+
+    private McpWorkspaceSnapshot BuildMcpWorkspaceSnapshotCore()
+    {
+        var tabs = ConnectionTabs.Select(tab => new McpWorkspaceTabSnapshot(
+            tab.TabId,
+            tab.TabTitle,
+            tab.Mode,
+            ReferenceEquals(tab, ActiveTab),
+            tab.IsConnected,
+            tab.SavedConnection?.Id,
+            tab.SavedConnection?.Name ?? tab.Namespace?.Name,
+            tab.SavedConnection?.Endpoint ?? tab.Namespace?.Endpoint ?? tab.TabSubtitle,
+            tab.SavedConnection?.Environment ?? ConnectionEnvironment.None,
+            tab.Namespace?.Id,
+            tab.Navigation.SelectedSubscription?.Name
+                ?? tab.Navigation.SelectedQueue?.Name
+                ?? tab.Navigation.SelectedTopic?.Name,
+            tab.Navigation.SelectedSubscription?.TopicName ?? tab.Navigation.SelectedTopic?.Name,
+            tab.Navigation.ShowDeadLetter,
+            tab.MessageOps.ScopedSessionId,
+            tab.MessageOps.SelectedMessage?.SequenceNumber,
+            tab.MessageOps.SelectedMessage?.MessageId)).ToList();
+
+        return new McpWorkspaceSnapshot(
+            AppLock.IsLocked,
+            _auth.IsAuthenticated,
+            _auth.UserName,
+            ActiveTab?.TabId,
+            tabs,
+            _correlationMessageCatalog.GetGroups().Count);
+    }
+
+    internal Task<McpNavigationResult> HandleMcpNavigationAsync(McpNavigationRequest request)
+    {
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            return HandleMcpNavigationCoreAsync(request);
+        }
+
+        return Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => HandleMcpNavigationCoreAsync(request));
+    }
+
+    private async Task<McpNavigationResult> HandleMcpNavigationCoreAsync(McpNavigationRequest request)
+    {
+        if (AppLock.IsLocked)
+        {
+            return new McpNavigationResult(false, "BusLane is currently locked. Unlock the window first.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Connection))
+        {
+            var matchingTab = ConnectionTabs.FirstOrDefault(t =>
+                string.Equals(t.SavedConnection?.Id, request.Connection, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t.SavedConnection?.Name, request.Connection, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t.Namespace?.Id, request.Connection, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t.Namespace?.Name, request.Connection, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t.TabTitle, request.Connection, StringComparison.OrdinalIgnoreCase));
+
+            if (matchingTab != null)
+            {
+                Tabs.SwitchToTab(matchingTab.TabId);
+            }
+            else
+            {
+                var saved = (await _connectionStorage.GetConnectionsAsync())
+                    .FirstOrDefault(c =>
+                        string.Equals(c.Id, request.Connection, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(c.Name, request.Connection, StringComparison.OrdinalIgnoreCase));
+
+                if (saved != null)
+                {
+                    await Tabs.OpenTabForConnectionAsync(saved);
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.CorrelationId))
+        {
+            await FeaturePanels.OpenCorrelationExplorer();
+            return new McpNavigationResult(
+                true,
+                $"Opened Correlation Explorer for '{request.CorrelationId}'.",
+                ActiveTab?.TabId,
+                request.CorrelationId);
+        }
+
+        if (ActiveTab == null)
+        {
+            return new McpNavigationResult(false, "No active BusLane connection tab is open.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.EntityName))
+        {
+            var nav = ActiveTab.Navigation;
+            nav.ShowDeadLetter = request.ShowDeadLetter;
+            nav.SelectedMessageTabIndex = request.ShowDeadLetter ? 1 : 0;
+
+            if (!string.IsNullOrWhiteSpace(request.SubscriptionName))
+            {
+                var topic = nav.Topics.FirstOrDefault(t =>
+                    string.Equals(t.Name, request.EntityName, StringComparison.OrdinalIgnoreCase));
+                if (topic != null)
+                {
+                    nav.SelectedTopic = topic;
+                    var sub = topic.Subscriptions.FirstOrDefault(s =>
+                        string.Equals(s.Name, request.SubscriptionName, StringComparison.OrdinalIgnoreCase));
+                    if (sub != null)
+                    {
+                        nav.SelectedSubscription = sub;
+                    }
+                }
+            }
+            else
+            {
+                var queue = nav.Queues.FirstOrDefault(q =>
+                    string.Equals(q.Name, request.EntityName, StringComparison.OrdinalIgnoreCase));
+                if (queue != null)
+                {
+                    nav.SelectedQueue = queue;
+                }
+                else
+                {
+                    var topic = nav.Topics.FirstOrDefault(t =>
+                        string.Equals(t.Name, request.EntityName, StringComparison.OrdinalIgnoreCase));
+                    if (topic != null)
+                    {
+                        nav.SelectedTopic = topic;
+                    }
+                }
+            }
+
+            if (request.SequenceNumber.HasValue)
+            {
+                var matchMsg = ActiveTab.MessageOps.Messages.FirstOrDefault(m => m.SequenceNumber == request.SequenceNumber.Value);
+                if (matchMsg != null)
+                {
+                    ActiveTab.MessageOps.SelectedMessage = matchMsg;
+                }
+            }
+
+            return new McpNavigationResult(
+                true,
+                $"Focused {request.EntityName}{(request.SubscriptionName != null ? $"/{request.SubscriptionName}" : "")}{(request.ShowDeadLetter ? " (DLQ)" : "")} in BusLane.",
+                ActiveTab.TabId,
+                request.SubscriptionName != null ? $"{request.EntityName}/{request.SubscriptionName}" : request.EntityName);
+        }
+
+        return new McpNavigationResult(true, $"Focused tab '{ActiveTab.TabTitle}'.", ActiveTab.TabId);
+    }
+
+    #endregion
+
     #region IDisposable / IAsyncDisposable
 
     public void Dispose()
@@ -2963,6 +3164,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         _alertPollTimer = null;
 
         // Dispose the log viewer to unsubscribe from events
+        _mcpDesktopBridgeService?.Stop();
         LogViewer?.Dispose();
         Terminal?.Dispose();
         FeaturePanels.CloseCorrelationExplorer();
@@ -2999,6 +3201,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable, IAsyncDis
         _alertPollTimer?.Dispose();
         _alertPollTimer = null;
 
+        _mcpDesktopBridgeService?.Stop();
         LogViewer?.Dispose();
         await Terminal.DisposeAsync();
         FeaturePanels.CloseCorrelationExplorer();

@@ -149,6 +149,21 @@ internal static class AppPaths
     public static string DiagnosticBundles => Path.Combine(AppDataFolder, "diagnostics");
 
     /// <summary>
+    /// Path to the saved message templates file.
+    /// </summary>
+    public static string SavedMessages => Path.Combine(AppDataFolder, "saved_messages.json");
+
+    /// <summary>
+    /// Path to the MCP tool invocation audit log file.
+    /// </summary>
+    public static string McpAudit => Path.Combine(AppDataFolder, "mcp-audit.jsonl");
+
+    /// <summary>
+    /// Path to the MCP desktop bridge runtime discovery file.
+    /// </summary>
+    public static string McpRuntime => Path.Combine(AppDataFolder, "mcp-runtime.json");
+
+    /// <summary>
     /// Ensures the application data directory exists.
     /// </summary>
     public static void EnsureDirectoryExists()

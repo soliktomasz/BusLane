@@ -2,7 +2,6 @@ namespace BusLane.Services.Infrastructure;
 
 using System.Text.Json;
 using BusLane.Services.Abstractions;
-using BusLane.Styling;
 using static BusLane.Services.Infrastructure.SafeJsonSerializer;
 
 /// <summary>
@@ -10,6 +9,7 @@ using static BusLane.Services.Infrastructure.SafeJsonSerializer;
 /// </summary>
 public class PreferencesService : IPreferencesService
 {
+    public const string DefaultDesign = "Classic";
     private readonly string _preferencesPath;
 
     public bool ConfirmBeforeDelete { get; set; } = true;
@@ -27,7 +27,7 @@ public class PreferencesService : IPreferencesService
     public double TerminalDockHeight { get; set; } = 260;
     public string? TerminalWindowBoundsJson { get; set; }
     public string Theme { get; set; } = "Light";
-    public string Design { get; set; } = AppThemes.ClassicDesign;
+    public string Design { get; set; } = DefaultDesign;
     public int LiveStreamPollingIntervalSeconds { get; set; } = 1;
 
     // Session persistence
@@ -44,6 +44,14 @@ public class PreferencesService : IPreferencesService
     public string? SkippedUpdateVersion { get; set; }
     public DateTime? UpdateRemindLaterDate { get; set; }
     public string? LastSeenVersion { get; set; }
+
+    // MCP server preferences
+    public string McpPermissionMode { get; set; } = nameof(Models.Mcp.McpPermissionMode.ReadOnly);
+    public bool McpAllowProductionWrites { get; set; }
+    public bool McpAllowHeadlessWhenAppLocked { get; set; }
+    public string? McpDefaultConnectionId { get; set; }
+    public bool McpEnableDesktopBridge { get; set; }
+    public int McpDesktopBridgePort { get; set; }
 
     public event EventHandler? PreferencesChanged;
 
@@ -78,7 +86,7 @@ public class PreferencesService : IPreferencesService
                     TerminalDockHeight = data.TerminalDockHeight > 0 ? data.TerminalDockHeight : TerminalDockHeight;
                     TerminalWindowBoundsJson = data.TerminalWindowBoundsJson;
                     Theme = data.Theme ?? "Light";
-                    Design = data.Design ?? AppThemes.ClassicDesign;
+                    Design = data.Design ?? DefaultDesign;
                     LiveStreamPollingIntervalSeconds = data.LiveStreamPollingIntervalSeconds;
                     RestoreTabsOnStartup = data.RestoreTabsOnStartup;
                     OpenTabsJson = data.OpenTabsJson ?? "[]";
@@ -89,6 +97,14 @@ public class PreferencesService : IPreferencesService
                     SkippedUpdateVersion = data.SkippedUpdateVersion;
                     UpdateRemindLaterDate = data.UpdateRemindLaterDate;
                     LastSeenVersion = data.LastSeenVersion;
+                    McpPermissionMode = string.IsNullOrWhiteSpace(data.McpPermissionMode)
+                        ? nameof(Models.Mcp.McpPermissionMode.ReadOnly)
+                        : data.McpPermissionMode;
+                    McpAllowProductionWrites = data.McpAllowProductionWrites;
+                    McpAllowHeadlessWhenAppLocked = data.McpAllowHeadlessWhenAppLocked;
+                    McpDefaultConnectionId = data.McpDefaultConnectionId;
+                    McpEnableDesktopBridge = data.McpEnableDesktopBridge;
+                    McpDesktopBridgePort = data.McpDesktopBridgePort >= 0 ? data.McpDesktopBridgePort : 0;
                 }
             }
         }
@@ -136,7 +152,13 @@ public class PreferencesService : IPreferencesService
                 AutoCheckForUpdates = AutoCheckForUpdates,
                 SkippedUpdateVersion = SkippedUpdateVersion,
                 UpdateRemindLaterDate = UpdateRemindLaterDate,
-                LastSeenVersion = LastSeenVersion
+                LastSeenVersion = LastSeenVersion,
+                McpPermissionMode = McpPermissionMode,
+                McpAllowProductionWrites = McpAllowProductionWrites,
+                McpAllowHeadlessWhenAppLocked = McpAllowHeadlessWhenAppLocked,
+                McpDefaultConnectionId = McpDefaultConnectionId,
+                McpEnableDesktopBridge = McpEnableDesktopBridge,
+                McpDesktopBridgePort = McpDesktopBridgePort
             };
 
             var json = Serialize(data);
@@ -178,5 +200,11 @@ public class PreferencesService : IPreferencesService
         public string? SkippedUpdateVersion { get; set; }
         public DateTime? UpdateRemindLaterDate { get; set; }
         public string? LastSeenVersion { get; set; }
+        public string? McpPermissionMode { get; set; }
+        public bool McpAllowProductionWrites { get; set; }
+        public bool McpAllowHeadlessWhenAppLocked { get; set; }
+        public string? McpDefaultConnectionId { get; set; }
+        public bool McpEnableDesktopBridge { get; set; }
+        public int McpDesktopBridgePort { get; set; }
     }
 }

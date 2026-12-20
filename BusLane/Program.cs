@@ -11,6 +11,7 @@ using Serilog.Events;
 using Services.Abstractions;
 using Services.Auth;
 using Services.Infrastructure;
+using Services.Mcp;
 using Services.Monitoring;
 using Services.ServiceBus;
 using Services.Storage;
@@ -117,8 +118,12 @@ class Program
     {
         // Infrastructure services
         services.AddSingleton<IVersionService, VersionService>();
+        services.AddSingleton<ISecretRedactor, SecretRedactor>();
         services.AddSingleton<IEncryptionService, EncryptionService>();
         services.AddSingleton<IPreferencesService, PreferencesService>();
+        services.AddSingleton<ISavedMessageStore, SavedMessageStore>();
+        services.AddSingleton<IMcpAuditLogService, McpAuditLogService>();
+        services.AddSingleton<IMcpDesktopBridgeService, McpDesktopBridgeService>();
         services.AddSingleton<IKeyboardShortcutService, KeyboardShortcutService>();
         services.AddSingleton<IAppLockService, AppLockService>();
         RegisterBiometricAuthService(services);
@@ -198,7 +203,9 @@ class Program
             correlationRefreshDelay: sp.GetRequiredService<ICorrelationRefreshDelay>(),
             correlationComparisonService: sp.GetRequiredService<ICorrelationMessageComparisonService>(),
             scheduledMessageManagementService: sp.GetRequiredService<IScheduledMessageManagementService>(),
-            whatsNewService: sp.GetRequiredService<IWhatsNewService>()
+            whatsNewService: sp.GetRequiredService<IWhatsNewService>(),
+            mcpDesktopBridgeService: sp.GetRequiredService<IMcpDesktopBridgeService>(),
+            mcpAuditLogService: sp.GetRequiredService<IMcpAuditLogService>()
         ));
 
     }

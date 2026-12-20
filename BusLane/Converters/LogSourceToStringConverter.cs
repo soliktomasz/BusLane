@@ -18,6 +18,7 @@ public class LogSourceToStringConverter : IValueConverter
         {
             LogSource.Application => "APP",
             LogSource.ServiceBus => "SB",
+            LogSource.Mcp => "MCP",
             _ => "APP"
         };
     }

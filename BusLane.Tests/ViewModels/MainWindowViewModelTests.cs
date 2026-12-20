@@ -2373,6 +2373,12 @@ public class MainWindowViewModelTests
         public string? SkippedUpdateVersion { get; set; }
         public DateTime? UpdateRemindLaterDate { get; set; }
         public string? LastSeenVersion { get; set; }
+        public string McpPermissionMode { get; set; } = nameof(BusLane.Models.Mcp.McpPermissionMode.ReadOnly);
+        public bool McpAllowProductionWrites { get; set; }
+        public bool McpAllowHeadlessWhenAppLocked { get; set; }
+        public string? McpDefaultConnectionId { get; set; }
+        public bool McpEnableDesktopBridge { get; set; }
+        public int McpDesktopBridgePort { get; set; }
         public int SaveCount { get; private set; }
 
         public event EventHandler? PreferencesChanged

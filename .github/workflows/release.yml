@@ -77,6 +77,13 @@ jobs:
             -p:UseAppHost=true \
             -p:PublishReadyToRun=true \
             -o ./publish
+          dotnet publish BusLane.Mcp/BusLane.Mcp.csproj -c Release -r linux-x64 \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:EnableCompressionInSingleFile=true \
+            -p:UseAppHost=true \
+            -o ./publish
 
       - name: Install Velopack CLI
         run: dotnet tool install --global vpk --version ${{ env.VELOPACK_VERSION }}
@@ -157,6 +164,13 @@ jobs:
             -p:EnableCompressionInSingleFile=true `
             -p:UseAppHost=true `
             -p:PublishReadyToRun=true `
+            -o ./publish
+          dotnet publish BusLane.Mcp/BusLane.Mcp.csproj -c Release -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:UseAppHost=true `
             -o ./publish
 
       - name: Install Velopack CLI
@@ -239,6 +253,13 @@ jobs:
       - name: Publish self-contained
         run: |
           dotnet publish BusLane/BusLane.csproj -c Release -r ${{ matrix.runtime }} \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:EnableCompressionInSingleFile=true \
+            -p:UseAppHost=true \
+            -o ./publish
+          dotnet publish BusLane.Mcp/BusLane.Mcp.csproj -c Release -r ${{ matrix.runtime }} \
             --self-contained true \
             -p:PublishSingleFile=true \
             -p:IncludeNativeLibrariesForSelfExtract=true \

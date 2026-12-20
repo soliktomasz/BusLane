@@ -38,6 +38,14 @@ public interface IPreferencesService
     DateTime? UpdateRemindLaterDate { get; set; }
     string? LastSeenVersion { get; set; }
 
+    // MCP server preferences
+    string McpPermissionMode { get; set; }
+    bool McpAllowProductionWrites { get; set; }
+    bool McpAllowHeadlessWhenAppLocked { get; set; }
+    string? McpDefaultConnectionId { get; set; }
+    bool McpEnableDesktopBridge { get; set; }
+    int McpDesktopBridgePort { get; set; }
+
     void Save();
     void Load();
     event EventHandler? PreferencesChanged;

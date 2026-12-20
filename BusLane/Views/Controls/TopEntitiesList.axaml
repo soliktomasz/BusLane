@@ -3,7 +3,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:BusLane.ViewModels.Dashboard;assembly=BusLane"
-             xmlns:models="clr-namespace:BusLane.Models.Dashboard;assembly=BusLane"
+             xmlns:models="clr-namespace:BusLane.Models.Dashboard;assembly=BusLane.Core"
              mc:Ignorable="d"
              x:Class="BusLane.Views.Controls.TopEntitiesList"
              x:DataType="vm:TopEntitiesListViewModel"

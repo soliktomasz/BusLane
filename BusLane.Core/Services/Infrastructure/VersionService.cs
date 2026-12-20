@@ -9,9 +9,9 @@ public class VersionService : IVersionService
 {
     private readonly Assembly _assembly;
     
-    public VersionService()
+    public VersionService(Assembly? assembly = null)
     {
-        _assembly = Assembly.GetExecutingAssembly();
+        _assembly = assembly ?? Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
     }
     
     public string Version

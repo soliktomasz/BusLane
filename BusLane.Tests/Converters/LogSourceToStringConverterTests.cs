@@ -29,6 +29,16 @@ public class LogSourceToStringConverterTests
         result.Should().Be("SB");
     }
 
+    [Fact]
+    public void Convert_Mcp_ReturnsMcp()
+    {
+        // Act
+        var result = _sut.Convert(LogSource.Mcp, typeof(string), null!, CultureInfo.InvariantCulture);
+
+        // Assert
+        result.Should().Be("MCP");
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("invalid")]
