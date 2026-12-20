@@ -11,6 +11,7 @@ using Serilog.Events;
 using Services.Abstractions;
 using Services.Auth;
 using Services.Infrastructure;
+using Services.Mcp;
 using Services.Monitoring;
 using Services.ServiceBus;
 using Services.Storage;
@@ -117,8 +118,11 @@ class Program
     {
         // Infrastructure services
         services.AddSingleton<IVersionService, VersionService>();
+        services.AddSingleton<ISecretRedactor, SecretRedactor>();
         services.AddSingleton<IEncryptionService, EncryptionService>();
         services.AddSingleton<IPreferencesService, PreferencesService>();
+        services.AddSingleton<IMcpAuditLogService, McpAuditLogService>();
+        services.AddSingleton<IMcpDesktopBridgeService, McpDesktopBridgeService>();
         services.AddSingleton<IKeyboardShortcutService, KeyboardShortcutService>();
         services.AddSingleton<IAppLockService, AppLockService>();
         RegisterBiometricAuthService(services);
@@ -198,7 +202,9 @@ class Program
             correlationRefreshDelay: sp.GetRequiredService<ICorrelationRefreshDelay>(),
             correlationComparisonService: sp.GetRequiredService<ICorrelationMessageComparisonService>(),
             scheduledMessageManagementService: sp.GetRequiredService<IScheduledMessageManagementService>(),
-            whatsNewService: sp.GetRequiredService<IWhatsNewService>()
+            whatsNewService: sp.GetRequiredService<IWhatsNewService>(),
+            mcpDesktopBridgeService: sp.GetRequiredService<IMcpDesktopBridgeService>(),
+            mcpAuditLogService: sp.GetRequiredService<IMcpAuditLogService>()
         ));
 
     }
@@ -251,5 +257,7 @@ class Program
         => AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .WithInterFont()
-            .LogToTrace();
+            // Warning level floods the trace with benign "Value is null" binding notices (null intermediate
+            // in a path, e.g. no selected message). Compiled bindings already catch real path errors at build time.
+            .LogToTrace(Avalonia.Logging.LogEventLevel.Error);
 }

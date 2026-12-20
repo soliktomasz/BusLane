@@ -104,6 +104,11 @@
 
                     <!-- Tab, toolbar, and utility surfaces -->
                     <SolidColorBrush x:Key="TabNavBackground" Color="#EEEBF6"/>
+                    <SolidColorBrush x:Key="ActiveTabBackground" Color="#FFFFFF"/>
+                    <SolidColorBrush x:Key="TabDevBackground" Color="#DFEBF8"/>
+                    <SolidColorBrush x:Key="TabDevForeground" Color="#325578"/>
+                    <SolidColorBrush x:Key="TabTestBackground" Color="#EAE4FC"/>
+                    <SolidColorBrush x:Key="TabTestForeground" Color="#604597"/>
                     <SolidColorBrush x:Key="TabItemHover" Color="#F0EDF6"/>
                     <SolidColorBrush x:Key="ToolbarHover" Color="#F0EDF6"/>
                     <SolidColorBrush x:Key="ToolbarPressed" Color="#D4D4D8"/>
@@ -213,6 +218,11 @@
 
                     <!-- Tab, toolbar, and utility surfaces -->
                     <SolidColorBrush x:Key="TabNavBackground" Color="#202024"/>
+                    <SolidColorBrush x:Key="ActiveTabBackground" Color="#2C2C34"/>
+                    <SolidColorBrush x:Key="TabDevBackground" Color="#303B49"/>
+                    <SolidColorBrush x:Key="TabDevForeground" Color="#BED5EE"/>
+                    <SolidColorBrush x:Key="TabTestBackground" Color="#3B3452"/>
+                    <SolidColorBrush x:Key="TabTestForeground" Color="#D6C8FF"/>
                     <SolidColorBrush x:Key="TabItemHover" Color="#333338"/>
                     <SolidColorBrush x:Key="ToolbarHover" Color="#333338"/>
                     <SolidColorBrush x:Key="ToolbarPressed" Color="#35323F"/>

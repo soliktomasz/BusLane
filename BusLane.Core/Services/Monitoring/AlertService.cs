@@ -90,6 +90,7 @@ public class AlertService : IAlertService
     {
         lock (_lock)
         {
+            LoadRules();
             _rules.Add(rule);
             SaveRulesInternal();
         }
@@ -101,6 +102,7 @@ public class AlertService : IAlertService
         int removedCount;
         lock (_lock)
         {
+            LoadRules();
             removedCount = _rules.RemoveAll(r => r.Id == ruleId);
             SaveRulesInternal();
         }
@@ -116,6 +118,7 @@ public class AlertService : IAlertService
         bool updated = false;
         lock (_lock)
         {
+            LoadRules();
             var index = _rules.FindIndex(r => r.Id == rule.Id);
             if (index >= 0)
             {
@@ -135,6 +138,7 @@ public class AlertService : IAlertService
         AlertRule? rule;
         lock (_lock)
         {
+            LoadRules();
             rule = _rules.Find(r => r.Id == ruleId);
         }
         if (rule != null)
@@ -458,6 +462,7 @@ public class AlertService : IAlertService
     /// <summary>
     /// Internal save method - must be called while holding the lock.
     /// </summary>
+    // Callers reload first: buslane-mcp writes the same file, and saving a stale list would drop its rules.
     private void SaveRulesInternal()
     {
         try

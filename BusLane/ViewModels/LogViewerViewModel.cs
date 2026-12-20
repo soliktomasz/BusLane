@@ -67,7 +67,8 @@ public partial class LogViewerViewModel : ViewModelBase, IDisposable
     {
         null,
         LogSource.Application,
-        LogSource.ServiceBus
+        LogSource.ServiceBus,
+        LogSource.Mcp
     };
 
     public ICommand ClearLogsCommand { get; }
@@ -308,7 +309,13 @@ public partial class LogViewerViewModel : ViewModelBase, IDisposable
     private static string FormatLogEntry(LogEntry entry)
     {
         var timestamp = entry.Timestamp.ToString("HH:mm:ss.fff");
-        var source = entry.Source == LogSource.Application ? "APP" : "SB";
+        var source = entry.Source switch
+        {
+            LogSource.Application => "APP",
+            LogSource.ServiceBus => "SB",
+            LogSource.Mcp => "MCP",
+            _ => "APP"
+        };
         var level = entry.Level.ToString().ToUpperInvariant();
         return $"[{timestamp}] [{source}] [{level}] {entry.Message}";
     }

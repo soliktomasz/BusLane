@@ -78,6 +78,11 @@
 
     <!-- Tab, toolbar, and utility surfaces -->
     <SolidColorBrush x:Key="TabNavBackground" Color="#EBEBEC"/>
+    <SolidColorBrush x:Key="ActiveTabBackground" Color="#FAFAFA"/>
+    <SolidColorBrush x:Key="TabDevBackground" Color="#DBE8FB"/>
+    <SolidColorBrush x:Key="TabDevForeground" Color="#284F86"/>
+    <SolidColorBrush x:Key="TabTestBackground" Color="#F1E3F8"/>
+    <SolidColorBrush x:Key="TabTestForeground" Color="#713779"/>
     <SolidColorBrush x:Key="TabItemHover" Color="#DFDFE0"/>
     <SolidColorBrush x:Key="ToolbarHover" Color="#DFDFE0"/>
     <SolidColorBrush x:Key="ToolbarPressed" Color="#CACACA"/>

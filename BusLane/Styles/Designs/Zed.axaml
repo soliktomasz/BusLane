@@ -228,13 +228,9 @@
     <Style Selector="ToggleSwitch"><Setter Property="MinHeight" Value="26"/></Style>
 
     <!-- ── Tabs ──────────────────────────────────────────────────────────── -->
-    <!-- Workspace tabs sit flush and square like Zed's tab bar; the active tab merges
-         with the pane below and the accent stripe gives way to hairline separators. -->
+    <!-- Keep the square Zed corners and use the theme accent for the active connection. -->
     <Style Selector="RadioButton.workspace-tab /template/ Border#PART_Border">
         <Setter Property="CornerRadius" Value="0"/>
-    </Style>
-    <Style Selector="RadioButton.workspace-tab:checked /template/ Border#PART_Accent">
-        <Setter Property="Opacity" Value="0"/>
     </Style>
 
     <Style Selector="TabItem"><Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="12,6"/><Setter Property="MinHeight" Value="32"/></Style>

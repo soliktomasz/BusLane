@@ -23,13 +23,13 @@ public partial class ConnectionTabViewModel : ViewModelBase
 
     // Identity
     [ObservableProperty] private string _tabId;
-    [ObservableProperty] private string _tabTitle;
-    [ObservableProperty] private string _tabSubtitle;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TabDescription))] private string _tabTitle;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TabDescription))] private string _tabSubtitle;
     [ObservableProperty] private ConnectionMode _mode = ConnectionMode.None;
 
     // State
-    [ObservableProperty] private bool _isLoading;
-    [ObservableProperty] private bool _isConnected;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TabDescription))] private bool _isLoading;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TabDescription))] private bool _isConnected;
     [ObservableProperty] private bool _isActive;
     [ObservableProperty] private bool _isEntityPaneVisible = true;
     [ObservableProperty] private NamespaceWorkspaceMode _workspaceMode = NamespaceWorkspaceMode.Entity;
@@ -47,11 +47,24 @@ public partial class ConnectionTabViewModel : ViewModelBase
     // Connection resources (set after connection)
     private IServiceBusOperations? _operations;
 
-    [ObservableProperty]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TabDescription))]
     private SavedConnection? _savedConnection;
 
     [ObservableProperty]
     private ServiceBusNamespace? _namespace;
+
+    /// <summary>Full tab label for tooltips and assistive technology.</summary>
+    public string TabDescription
+    {
+        get
+        {
+            var environment = SavedConnection is { HasEnvironment: true } connection
+                ? $" ({connection.EnvironmentDisplayName})" : "";
+            var status = IsLoading ? (IsConnected ? "Refreshing" : "Connecting")
+                : IsConnected ? "Connected" : "Disconnected";
+            return $"{TabTitle}{environment} · {status}\n{TabSubtitle}".TrimEnd();
+        }
+    }
 
     public ConnectionTabViewModel(string tabId, string tabTitle, string tabSubtitle)
         : this(tabId, tabTitle, tabSubtitle, null!, null!)
@@ -157,7 +170,7 @@ public partial class ConnectionTabViewModel : ViewModelBase
         {
             StatusMessage = $"Connection failed: {ex.Message}";
             await ReleaseOperationsAsync();
-            SavedConnection = null;
+            // Keep the target for an in-place retry from the tab menu.
             Mode = ConnectionMode.None;
             LogActivity(LogLevel.Error, $"Tab '{TabTitle}': connection failed", ex.Message);
             throw;
@@ -203,7 +216,7 @@ public partial class ConnectionTabViewModel : ViewModelBase
         {
             StatusMessage = $"Connection failed: {ex.Message}";
             await ReleaseOperationsAsync();
-            Namespace = null;
+            // Keep the target for an in-place retry from the tab menu.
             Mode = ConnectionMode.None;
             LogActivity(LogLevel.Error, $"Tab '{TabTitle}': Azure connection failed", ex.Message);
             throw;
@@ -545,6 +558,12 @@ public partial class ConnectionTabViewModel : ViewModelBase
         public string? SkippedUpdateVersion { get; set; }
         public DateTime? UpdateRemindLaterDate { get; set; }
         public string? LastSeenVersion { get; set; }
+        public string McpPermissionMode { get; set; } = nameof(Models.Mcp.McpPermissionMode.ReadOnly);
+        public bool McpAllowProductionWrites { get; set; }
+        public bool McpAllowHeadlessWhenAppLocked { get; set; }
+        public string? McpDefaultConnectionId { get; set; }
+        public bool McpEnableDesktopBridge { get; set; }
+        public int McpDesktopBridgePort { get; set; }
         public event EventHandler? PreferencesChanged;
         public void Save() { }
         public void Load() { }

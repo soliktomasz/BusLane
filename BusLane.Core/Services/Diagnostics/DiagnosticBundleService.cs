@@ -15,18 +15,6 @@ using static BusLane.Services.Infrastructure.SafeJsonSerializer;
 
 public class DiagnosticBundleService : IDiagnosticBundleService
 {
-    private static readonly Regex SharedAccessKeyPattern = new(
-        @"SharedAccessKey=[^;\s]+",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-    private static readonly Regex EndpointPattern = new(
-        @"Endpoint=sb://[^;/\s]+/?",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-    private static readonly Regex ServiceBusHostPattern = new(
-        @"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.servicebus\.windows\.net",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
     private readonly ILogSink _logSink;
     private readonly IPreferencesService _preferencesService;
     private readonly IAlertService _alertService;
@@ -144,13 +132,6 @@ public class DiagnosticBundleService : IDiagnosticBundleService
 
     private static string? RedactSecrets(string? value)
     {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return value;
-        }
-
-        var redacted = SharedAccessKeyPattern.Replace(value, "SharedAccessKey=<redacted>");
-        redacted = EndpointPattern.Replace(redacted, "Endpoint=sb://<redacted>/");
-        return ServiceBusHostPattern.Replace(redacted, "<redacted>");
+        return SecretRedactor.Instance.RedactSecrets(value, redactHostnames: true);
     }
 }

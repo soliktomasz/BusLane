@@ -178,3 +178,8 @@ docs/plans/
 .reasonix/
 
 reasonix.toml
+
+# Files written when a build runs with HOME set to the repo
+/Library/
+**/.nuget/
+**/.local/

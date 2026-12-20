@@ -573,6 +573,156 @@
                             </ScrollViewer>
                         </TabItem>
 
+                        <TabItem Classes="settings-category" AutomationProperties.Name="MCP Server">
+                            <TabItem.Header>
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <LucideIcon Kind="Plug" Size="16"/>
+                                    <TextBlock Text="MCP Server" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </TabItem.Header>
+                            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                <Border Classes="dialog-body" Padding="28,24,28,28">
+                                    <StackPanel>
+                                        <TextBlock Text="MCP Server" Classes="settings-page-title"/>
+                                        <TextBlock Text="Connect AI coding and ops agents (Claude, Cursor, VS Code, Antigravity, Codex) to your BusLane Service Bus connections safely."
+                                                   Classes="caption" Margin="0,6,0,4" TextWrapping="Wrap"/>
+
+                                        <Border Classes="infobar-success"
+                                                Margin="0,8,0,0"
+                                                IsVisible="{Binding SettingsViewModel.McpSettings.StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                            <TextBlock Text="{Binding SettingsViewModel.McpSettings.StatusMessage}"
+                                                       TextWrapping="Wrap"/>
+                                        </Border>
+
+                                        <TextBlock Text="Safety &amp; permissions" Classes="settings-group-title"/>
+                                        <StackPanel Spacing="12">
+                                            <Grid Classes="settings-row" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                                <StackPanel Grid.Column="0" Spacing="2">
+                                                    <TextBlock Text="Permission mode" FontWeight="Medium" FontSize="13"/>
+                                                    <TextBlock Text="{Binding SettingsViewModel.McpSettings.PermissionModeDescription}"
+                                                               Classes="caption" FontSize="12" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                                <ComboBox AutomationProperties.Name="MCP permission mode" Grid.Column="1"
+                                                          ItemsSource="{Binding SettingsViewModel.McpSettings.AvailablePermissionModes}"
+                                                          SelectedItem="{Binding SettingsViewModel.McpSettings.PermissionMode}"
+                                                          Width="136"
+                                                          VerticalAlignment="Center"/>
+                                            </Grid>
+
+                                            <Border Height="1" Background="{DynamicResource BorderDefault}" Margin="0,4"/>
+
+                                            <Grid Classes="settings-row" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                                <StackPanel Grid.Column="0" Spacing="2">
+                                                    <TextBlock Text="Allow Production writes" FontWeight="Medium" FontSize="13"/>
+                                                    <TextBlock Text="When enabled, writes on Production-tagged connections still require preview confirmation and explicit acknowledgment"
+                                                               Classes="caption" FontSize="12"/>
+                                                </StackPanel>
+                                                <ToggleSwitch AutomationProperties.Name="Allow Production writes" Grid.Column="1"
+                                                              IsChecked="{Binding SettingsViewModel.McpSettings.AllowProductionWrites}"
+                                                              OnContent="" OffContent=""
+                                                              VerticalAlignment="Center"/>
+                                            </Grid>
+
+                                            <Border Height="1" Background="{DynamicResource BorderDefault}" Margin="0,4"/>
+
+                                            <Grid Classes="settings-row" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                                <StackPanel Grid.Column="0" Spacing="2">
+                                                    <TextBlock Text="Allow headless MCP when App Lock is enabled" FontWeight="Medium" FontSize="13"/>
+                                                    <TextBlock Text="Off by default: when App Lock is enabled, headless MCP stays blocked unless BusLane is unlocked with the desktop bridge"
+                                                               Classes="caption" FontSize="12"/>
+                                                </StackPanel>
+                                                <ToggleSwitch AutomationProperties.Name="Allow headless MCP when App Lock is enabled" Grid.Column="1"
+                                                              IsChecked="{Binding SettingsViewModel.McpSettings.AllowHeadlessWhenAppLocked}"
+                                                              OnContent="" OffContent=""
+                                                              VerticalAlignment="Center"/>
+                                            </Grid>
+
+                                            <Border Height="1" Background="{DynamicResource BorderDefault}" Margin="0,4"/>
+
+                                            <Grid Classes="settings-row" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                                <StackPanel Grid.Column="0" Spacing="2">
+                                                    <TextBlock Text="Default MCP connection" FontWeight="Medium" FontSize="13"/>
+                                                    <TextBlock Text="Used when an agent omits the connection parameter"
+                                                               Classes="caption" FontSize="12"/>
+                                                </StackPanel>
+                                                <ComboBox AutomationProperties.Name="Default MCP connection" Grid.Column="1"
+                                                          ItemsSource="{Binding SettingsViewModel.McpSettings.AvailableConnections}"
+                                                          SelectedItem="{Binding SettingsViewModel.McpSettings.SelectedDefaultConnection}"
+                                                          Width="220"
+                                                          VerticalAlignment="Center">
+                                                    <ComboBox.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding Label}"/>
+                                                        </DataTemplate>
+                                                    </ComboBox.ItemTemplate>
+                                                </ComboBox>
+                                            </Grid>
+                                        </StackPanel>
+
+                                        <TextBlock Text="Live desktop bridge" Classes="settings-group-title"/>
+                                        <StackPanel Spacing="12">
+                                            <Grid Classes="settings-row" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                                <StackPanel Grid.Column="0" Spacing="2">
+                                                    <TextBlock Text="Enable loopback desktop bridge" FontWeight="Medium" FontSize="13"/>
+                                                    <TextBlock Text="Shares open tabs, live correlation catalog, and UI deep-linking over localhost (127.0.0.1) with an owner-only session token"
+                                                               Classes="caption" FontSize="12"/>
+                                                </StackPanel>
+                                                <ToggleSwitch AutomationProperties.Name="Enable loopback desktop bridge" Grid.Column="1"
+                                                              IsChecked="{Binding SettingsViewModel.McpSettings.EnableDesktopBridge}"
+                                                              OnContent="" OffContent=""
+                                                              VerticalAlignment="Center"/>
+                                            </Grid>
+                                            <TextBlock Text="{Binding SettingsViewModel.McpSettings.BridgeStatusText, StringFormat='Bridge status: {0}'}"
+                                                       Classes="caption" FontSize="12"/>
+                                        </StackPanel>
+
+                                        <TextBlock Text="Quick client setup" Classes="settings-group-title"/>
+                                        <StackPanel Spacing="10">
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                                <ComboBox AutomationProperties.Name="MCP client target" Grid.Column="0"
+                                                          ItemsSource="{Binding SettingsViewModel.McpSettings.AvailableClientTargets}"
+                                                          SelectedItem="{Binding SettingsViewModel.McpSettings.SelectedClientTarget}"
+                                                          HorizontalAlignment="Stretch">
+                                                    <ComboBox.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding Label}"/>
+                                                        </DataTemplate>
+                                                    </ComboBox.ItemTemplate>
+                                                </ComboBox>
+                                                <Button Grid.Column="1"
+                                                        Classes="primary small"
+                                                        Content="Copy Config"
+                                                        Command="{Binding SettingsViewModel.McpSettings.CopyClientConfigCommand}"/>
+                                            </Grid>
+
+                                            <TextBox Text="{Binding SettingsViewModel.McpSettings.ClientConfigSnippet, Mode=OneWay}"
+                                                     IsReadOnly="True"
+                                                     AcceptsReturn="True"
+                                                     FontFamily="Menlo, Consolas, monospace"
+                                                     FontSize="12"
+                                                     MinHeight="110"
+                                                     MaxHeight="180"/>
+
+                                            <Border Classes="infobar-warning"
+                                                    IsVisible="{Binding SettingsViewModel.McpSettings.BinaryPathWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                <TextBlock Text="{Binding SettingsViewModel.McpSettings.BinaryPathWarning}"
+                                                           TextWrapping="Wrap"/>
+                                            </Border>
+
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <Button Classes="secondary small"
+                                                        Content="Copy Binary Path"
+                                                        Command="{Binding SettingsViewModel.McpSettings.CopyBinaryPathCommand}"/>
+                                                <Button Classes="secondary small"
+                                                        Content="Load MCP Audit to Log Viewer"
+                                                        Command="{Binding SettingsViewModel.McpSettings.LoadAuditIntoLogViewerCommand}"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </ScrollViewer>
+                        </TabItem>
+
                         <TabItem Classes="settings-category" AutomationProperties.Name="Help &amp; support">
                             <TabItem.Header>
                                 <StackPanel Orientation="Horizontal" Spacing="10">

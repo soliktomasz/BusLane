@@ -1,11 +1,14 @@
 namespace BusLane.ViewModels;
 
 using System.Diagnostics;
+using BusLane.Models.Logging;
 using BusLane.Models.Update;
 using BusLane.Models.Security;
 using BusLane.Services.Abstractions;
 using BusLane.Services.Diagnostics;
+using BusLane.Services.Mcp;
 using BusLane.Services.Security;
+using BusLane.Services.Storage;
 using BusLane.Services.Update;
 using BusLane.Styling;
 using BusLane.ViewModels.Core;
@@ -61,6 +64,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     public int[] MessagesPerPageOptions { get; } = [25, 50, 100];
     public int[] AvailableRefreshIntervals { get; } = [10, 30, 60, 120, 300];
     public AppLockSettingsViewModel AppLockSettings { get; }
+    public McpSettingsViewModel McpSettings { get; }
     /// <summary>
     /// Gets whether a manual update check can run for this build while no update operation is already active.
     /// </summary>
@@ -91,7 +95,11 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         Func<AppLockSnapshot, Task> applyRuntimeSnapshot,
         MainWindowViewModel? mainViewModel = null,
         IUpdateService? updateService = null,
-        IDiagnosticBundleService? diagnosticBundleService = null)
+        IDiagnosticBundleService? diagnosticBundleService = null,
+        IConnectionStorageService? connectionStorage = null,
+        IMcpDesktopBridgeService? mcpDesktopBridgeService = null,
+        IMcpAuditLogService? mcpAuditLogService = null,
+        ILogSink? logSink = null)
     {
         _onClose = onClose;
         _preferencesService = preferencesService;
@@ -99,6 +107,12 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         _updateService = updateService;
         _diagnosticBundleService = diagnosticBundleService;
         AppLockSettings = new AppLockSettingsViewModel(appLockService, biometricAuthService, applyRuntimeSnapshot);
+        McpSettings = new McpSettingsViewModel(
+            preferencesService,
+            connectionStorage,
+            mcpDesktopBridgeService,
+            mcpAuditLogService,
+            logSink);
 
         if (_updateService != null)
         {
@@ -115,9 +129,10 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         Dispatcher.UIThread.Post(() => _isLoading = false, DispatcherPriority.Loaded);
     }
 
-    public Task InitializeAsync(CancellationToken ct = default)
+    public async Task InitializeAsync(CancellationToken ct = default)
     {
-        return AppLockSettings.InitializeAsync(ct);
+        await AppLockSettings.InitializeAsync(ct);
+        await McpSettings.InitializeAsync(ct);
     }
 
     partial void OnThemeChanged(string value)
@@ -160,6 +175,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
             RestoreTabsOnStartup = _preferencesService.RestoreTabsOnStartup;
             EnableTelemetry = _preferencesService.EnableTelemetry;
             AutoCheckForUpdates = _preferencesService.AutoCheckForUpdates;
+            McpSettings.LoadFromPreferences();
             RefreshUpdateStatus();
             // Note: _isLoading is set to false via Dispatcher in constructor (normal case)
         }
@@ -192,6 +208,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         _preferencesService.RestoreTabsOnStartup = RestoreTabsOnStartup;
         _preferencesService.EnableTelemetry = EnableTelemetry;
         _preferencesService.AutoCheckForUpdates = AutoCheckForUpdates;
+        McpSettings.SaveToPreferences();
         _preferencesService.Save();
         
         // Close the dialog
@@ -241,6 +258,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         RestoreTabsOnStartup = true;
         EnableTelemetry = false;
         AutoCheckForUpdates = true;
+        McpSettings.ResetToDefaults();
     }
 
     [RelayCommand]

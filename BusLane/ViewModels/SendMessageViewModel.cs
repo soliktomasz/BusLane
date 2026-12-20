@@ -7,6 +7,7 @@ using BusLane.Models;
 using BusLane.Services.Abstractions;
 using BusLane.Services.Infrastructure;
 using BusLane.Services.ServiceBus;
+using BusLane.Services.Storage;
 using BusLane.Services.Templates;
 using BusLane.ViewModels.Core;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -21,18 +22,12 @@ public partial class SendMessageViewModel : ViewModelBase
     private readonly string _entityName;
     private readonly Action _onClose;
     private readonly Action<string> _onStatusUpdate;
-    private readonly string _savedMessagesPath;
+    private readonly ISavedMessageStore _savedMessageStore;
     private readonly IScheduledMessageStore? _scheduledMessageStore;
     private readonly ScheduledMessageConnectionContext? _scheduledConnectionContext;
     private readonly string? _subscriptionName;
     private readonly Dictionary<string, ScheduledMessagePropertyValue> _scheduledPropertyValues =
         new(StringComparer.Ordinal);
-
-    private static readonly string DefaultSavedMessagesPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "BusLane",
-        "saved_messages.json"
-    );
 
     [ObservableProperty] private string _body = "";
     [ObservableProperty] private string? _contentType = "application/json";
@@ -85,7 +80,7 @@ public partial class SendMessageViewModel : ViewModelBase
         _entityName = entityName;
         _onClose = onClose;
         _onStatusUpdate = onStatusUpdate;
-        _savedMessagesPath = savedMessagesPath ?? DefaultSavedMessagesPath;
+        _savedMessageStore = new SavedMessageStore(savedMessagesPath);
         _scheduledMessageStore = scheduledMessageStore;
         _scheduledConnectionContext = scheduledConnectionContext;
         _subscriptionName = subscriptionName;
@@ -684,34 +679,19 @@ public partial class SendMessageViewModel : ViewModelBase
     {
         SavedMessages.Clear();
 
-        try
+        foreach (var msg in _savedMessageStore.Load())
         {
-            if (File.Exists(_savedMessagesPath))
-            {
-                var json = File.ReadAllText(_savedMessagesPath);
-                var messages = Deserialize<List<SavedMessage>>(json);
-                if (messages != null)
-                {
-                    foreach (var msg in messages.OrderByDescending(m => m.CreatedAt))
-                    {
-                        SavedMessages.Add(msg);
-                    }
-                }
-            }
-            OnPropertyChanged(nameof(FilteredSavedMessages));
+            SavedMessages.Add(msg);
         }
-        catch
-        {
-            AtomicFile.PreserveUnreadable(_savedMessagesPath);
-        }
+
+        OnPropertyChanged(nameof(FilteredSavedMessages));
     }
 
     private void PersistSavedMessages()
     {
         try
         {
-            var json = Serialize(SavedMessages.ToList());
-            AppPaths.CreateSecureFile(_savedMessagesPath, json);
+            _savedMessageStore.Save(SavedMessages.ToList());
         }
         catch
         {
