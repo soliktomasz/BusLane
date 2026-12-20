@@ -14,7 +14,7 @@ Developers evaluating an Azure Service Bus management tool. Confirmed website go
 
 ## Product Purpose
 
-BusLane brings Azure Service Bus connections, entities, message operations, and monitoring into a cross-platform desktop workspace built with Avalonia and .NET 10.
+BusLane brings Azure Service Bus connections, entities, message operations, and monitoring into a cross-platform desktop workspace built with Avalonia and .NET 11.
 
 ## Capabilities and Constraints
 

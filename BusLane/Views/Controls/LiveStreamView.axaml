@@ -143,7 +143,7 @@
             <Border Grid.Row="0" Classes="infobar-error" Margin="24,16,24,0"
                     IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                    <LucideIcon Kind="TriangleAlert" Size="16" Foreground="{DynamicResource TextDanger}"/>
+                    <LucideIcon Kind="TriangleExclamationPoint" Size="16" Foreground="{DynamicResource TextDanger}"/>
                     <SelectableTextBlock Grid.Column="1" Text="{Binding ErrorMessage}" Foreground="{DynamicResource TextDanger}"
                                          TextWrapping="Wrap" FontSize="13"/>
                 </Grid>
@@ -302,7 +302,7 @@
                     BorderThickness="0,0,0,1" Padding="24,10"
                     IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                    <LucideIcon Kind="TriangleAlert" Size="15" Foreground="{DynamicResource TextDanger}" VerticalAlignment="Top" Margin="0,1,0,0"/>
+                    <LucideIcon Kind="TriangleExclamationPoint" Size="15" Foreground="{DynamicResource TextDanger}" VerticalAlignment="Top" Margin="0,1,0,0"/>
                     <StackPanel Grid.Column="1" Spacing="2">
                         <SelectableTextBlock Text="{Binding ErrorMessage}" Foreground="{DynamicResource TextDanger}"
                                              TextWrapping="Wrap" FontSize="13" FontWeight="Medium"/>

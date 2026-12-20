@@ -132,7 +132,7 @@
                 <Border Grid.Row="2" Classes="infobar-error" Margin="24,12,24,0"
                     IsVisible="{Binding SendMessageViewModel.ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                        <LucideIcon Kind="TriangleAlert" Size="16" Foreground="{DynamicResource TextDanger}" VerticalAlignment="Top" Margin="0,2,0,0"/>
+                        <LucideIcon Kind="TriangleExclamationPoint" Size="16" Foreground="{DynamicResource TextDanger}" VerticalAlignment="Top" Margin="0,2,0,0"/>
                         <ScrollViewer Grid.Column="1" MaxHeight="72" HorizontalScrollBarVisibility="Disabled">
                             <TextBlock Text="{Binding SendMessageViewModel.ErrorMessage}" TextWrapping="Wrap" Foreground="{DynamicResource TextDanger}"/>
                         </ScrollViewer>

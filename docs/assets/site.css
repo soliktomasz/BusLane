@@ -88,6 +88,7 @@ section[id], .workspace { scroll-margin-top: 32px; }
 .capability p { color: var(--muted); }
 .terms { display: flex; gap: 8px 20px; flex-wrap: wrap; list-style: none; padding: 0; margin: 18px 0 0; font-size: 12px; font-weight: 600; }
 .terms li { border-bottom: 1px solid #9bb3b6; padding-bottom: 3px; }
+.capability .text-link { margin-top: 22px; }
 p.detail-note { margin-top: 17px; font-size: 14px; line-height: 1.65; color: var(--muted); }
 .monitor-band { background: #dce8e7; padding-block: 74px; }
 .monitor-layout { display: grid; grid-template-columns: .8fr 1.2fr; gap: 60px; align-items: center; }

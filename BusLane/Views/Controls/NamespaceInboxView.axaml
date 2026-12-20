@@ -66,7 +66,7 @@
                                             Command="{Binding OpenDeadLetterCommand}"
                                             AutomationProperties.Name="Open dead-letter messages">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <LucideIcon Kind="TriangleAlert" Size="13"/>
+                                            <LucideIcon Kind="TriangleExclamationPoint" Size="13"/>
                                             <TextBlock Text="Dead letters"/>
                                         </StackPanel>
                                     </Button>

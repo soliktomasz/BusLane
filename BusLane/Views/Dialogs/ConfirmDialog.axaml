@@ -20,7 +20,7 @@
                                 CornerRadius="{DynamicResource RadiusMedium}"
                                 Background="{DynamicResource SurfaceDanger}"
                                 Margin="0,0,12,0">
-                            <LucideIcon Kind="TriangleAlert" Size="18"
+                            <LucideIcon Kind="TriangleExclamationPoint" Size="18"
                                         Foreground="{DynamicResource TextDanger}"
                                         HorizontalAlignment="Center"
                                         VerticalAlignment="Center"/>

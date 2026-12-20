@@ -35,7 +35,7 @@ public static class McpClientConfigGenerator
         }
 
         // Dev fallback when running `dotnet run` inside the repository.
-        var devCandidate = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "BusLane.Mcp", "bin", "Debug", "net10.0", RuntimeInformation.RuntimeIdentifier, exeName));
+        var devCandidate = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "BusLane.Mcp", "bin", "Debug", "net11.0", RuntimeInformation.RuntimeIdentifier, exeName));
         if (File.Exists(devCandidate))
         {
             return devCandidate;

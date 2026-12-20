@@ -1,9 +1,9 @@
 # BusLane
 
-A cross-platform Azure Service Bus management tool built with Avalonia UI and .NET 10.
+A cross-platform Azure Service Bus management tool built with Avalonia UI and .NET 11.
 
-![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?style=flat&logo=dotnet)
-![Avalonia UI](https://img.shields.io/badge/Avalonia-12.1-8B44AC?style=flat)
+![.NET 11](https://img.shields.io/badge/.NET-11.0-512BD4?style=flat&logo=dotnet)
+![Avalonia UI](https://img.shields.io/badge/Avalonia-12.2-8B44AC?style=flat)
 ![License](https://img.shields.io/badge/License-MIT-green.svg)
 ![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/soliktomasz/BusLane)
@@ -31,6 +31,7 @@ A cross-platform Azure Service Bus management tool built with Avalonia UI and .N
 - **Namespace topology tools** - Export, dry-run compare, and non-destructive import/clone of queues, topics, subscriptions, and rules
 - **Live monitoring** - Real-time message streaming, charts, and configurable alerts
 - **Secure storage** - AES-256 encrypted connection strings with a random per-user key
+- **MCP server** - Let AI assistants (Claude, VS Code, Cursor, Codex and others) work with Service Bus through `buslane-mcp`, with read-only or safe-write permission modes and ready-to-paste client configs
 - **Optional app lock** - Launch-time password gate with recovery code support and optional Touch ID or Windows Hello unlock shortcuts when supported
 
 ## Installation
@@ -45,12 +46,12 @@ Download the latest release from [Releases](https://github.com/soliktomasz/BusLa
 git clone https://github.com/soliktomasz/BusLane.git
 cd BusLane
 dotnet build
-dotnet run
+dotnet run --project BusLane
 ```
 
 ## Prerequisites
 
-- [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (for building)
+- [.NET 11.0 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) (for building)
 - Azure RBAC roles: `Azure Service Bus Data Receiver`, `Azure Service Bus Data Sender`, `Reader`
 
 ## Usage

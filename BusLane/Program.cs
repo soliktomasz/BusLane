@@ -57,10 +57,11 @@ class Program
             o.IsGlobalModeEnabled = true;
             o.AutoSessionTracking = true;
             o.AttachStacktrace = true;
+            o.SendDefaultPii = false;
         });
 
         // Configure Serilog with Sentry sink
-        ConfigureLogging(sentryDsn);
+        ConfigureLogging();
         
         try
         {
@@ -83,7 +84,7 @@ class Program
         }
     }
 
-    private static void ConfigureLogging(string sentryDsn = "")
+    private static void ConfigureLogging()
     {
         var logPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -105,11 +106,8 @@ class Program
                 outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj}{NewLine}{Exception}")
             .WriteTo.Sentry(o =>
             {
-                o.Dsn = sentryDsn;
                 o.MinimumBreadcrumbLevel = LogEventLevel.Debug;
                 o.MinimumEventLevel = LogEventLevel.Error;
-                o.AttachStacktrace = true;
-                o.SendDefaultPii = false;
             })
             .CreateLogger();
     }
